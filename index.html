@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador Cisco · Clínica Santa Ana (ampliado)</title>
+<style>
+  :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  html,body{margin:0;background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
+  h1{font-size:15px;font-weight:600;margin:10px 16px 0}
+  p{font-size:12px;color:#555;margin:2px 16px 6px}
+  svg{display:block;width:100%;max-width:1180px;margin:0 auto;height:auto}
+  .dev{cursor:pointer}.dev:hover{filter:drop-shadow(0 0 4px #0a7)}
+  text{font-family:Arial,Helvetica,sans-serif}
+  .hit{pointer-events:none}.cab .hit{pointer-events:stroke;cursor:pointer}
+  .tb{display:flex;gap:6px;flex-wrap:wrap;margin:6px 16px;align-items:center}
+  .tb button{font:12px Arial;padding:5px 10px;border:1px solid #2f5d78;background:#fff;color:#2f5d78;border-radius:3px;cursor:pointer}
+  .tb button.on{background:#2f5d78;color:#fff}
+  #st{font-size:12px;color:#444;margin-left:6px}
+  #low{display:flex;gap:12px;flex-wrap:wrap;max-width:1180px;margin:0 auto;padding:6px 16px 16px}
+  #term{flex:1 1 520px;background:#0c1116;color:#d6e2ea;border-radius:4px;display:none;font:12px/1.4 Consolas,Menlo,monospace}
+  #th{display:flex;justify-content:space-between;padding:5px 10px;background:#1d2a33;border-radius:4px 4px 0 0;font:12px Arial}
+  #th b{cursor:pointer}
+  #out{margin:0;padding:8px 10px;height:250px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  #ir{display:flex;gap:6px;padding:0 10px 8px}
+  #in{flex:1;background:transparent;border:0;outline:0;color:#fff;font:inherit}
+  #ev{flex:1 1 320px;font-size:12px}
+  #ev table{border-collapse:collapse;width:100%}
+  #ev th,#ev td{border:1px solid #ccc;padding:3px 6px;text-align:left}
+  #ev th{background:#eef3f6}
+  #rep{flex:1 1 100%;font-size:12px;display:none}
+  #rep table{border-collapse:collapse;width:100%;margin:6px 0 10px}
+  #rep th,#rep td{border:1px solid #ccc;padding:3px 6px;text-align:left}
+  #rep th{background:#eef3f6}
+  #test{background:#1a8a3a!important;color:#fff!important;border-color:#1a8a3a!important;font-weight:700}
+</style>
+</head>
+<body>
+<h1>Simulador de red · Clínica Santa Ana (réplica de Cisco Packet Tracer)</h1>
+<p>Clic en un equipo para abrir su consola. «PDU» envía un paquete entre dos equipos. «Cortar cable» desconecta un enlace y el enrutamiento se recalcula.</p>
+<div class="tb">
+  <button id="test">▶ Probar toda la red</button>
+  <button id="m-sel" class="on">Consola</button>
+  <button id="m-pdu">PDU simple</button>
+  <button id="m-cab">Cortar cable</button>
+  <button id="rst">Restaurar cables</button>
+  <span id="st"></span>
+</div>
+<svg id="s" viewBox="0 0 1110 790" xmlns="http://www.w3.org/2000/svg"><g id="m"></g><g id="pk"></g></svg>
+<div id="low">
+  <div id="term">
+    <div id="th"><span id="tn"></span><b id="tx">cerrar ✕</b></div>
+    <pre id="out"></pre>
+    <div id="ir"><span id="pr"></span><input id="in" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <div id="rep"></div>
+  <div id="ev"><table><thead><tr><th>Estado</th><th>Origen</th><th>Destino</th><th>Saltos</th></tr></thead><tbody></tbody></table></div>
+</div>
+<script>
+const G="#bffb96", O="#ffb083", P="#a8a8ff";
+const BOX=[[192,45,198,148,G],[62,227,53,282,G],[120,228,212,83,G],[120,324,212,78,G],[120,415,212,88,G],
+ [608,40,207,85,O],[608,133,207,83,O],[828,40,40,176,O],[360,410,155,172,O],
+ [740,232,206,83,P],[740,326,206,80,P],[740,418,206,87,P],[960,232,43,275,P],[550,512,173,91,P]];
+const LAB=[["Segundo piso",66,362],["Tercer piso",832,122],["Primer piso",965,362],
+ ["VLAN 30",127,242],["192.168.3.0/24",262,238],["Ventas",127,305],
+ ["VLAN 40",127,338],["192.168.4.0/24",127,396],["Recursos Humanos",268,396],
+ ["VLAN 50",127,429],["192.168.5.0/24",127,497],["Finanzas",288,497],
+ ["TI",615,53],["VLAN 10",668,53],["192.168.10.0/24",742,53],
+ ["Administración  VLAN 20",615,148],["192.168.20.0/24",742,148],
+ ["192.168.8.0/24",748,246],["VLAN 80",845,246],["Recepción",905,246],
+ ["192.168.7.0/24",748,400],["VLAN 70",850,400],["Tienda",910,400],
+ ["192.168.6.0/24",748,490],["VLAN 60",850,490],["Logística",905,490]];
+const D=[
+ ["F2-Smartphone2","phone",240,96],["F2-Smartphone1","phone",338,70],["F2-Laptop1","laptop",330,140],
+ ["F2-Access Point","ap",170,262],["F2-Printer1","printer",240,262],["F2-PC1","pc",298,256],
+ ["F2-Printer2","printer",228,352],["F2-PC2","pc",287,347],["F2-Printer3","printer",222,442],["F2-PC3","pc",290,433],
+ ["F2-Switch","sw",390,362],["F2-Router","rt",460,300],
+ ["F3-Router","rt",527,213],["F3-Switch","sw",527,158],
+ ["F3-PC1","pc",638,88],["F3-Printer1","printer",710,92],["F3-PC2","pc",632,175],["F3-Printer2","printer",690,182],
+ ["F3-Access Point","ap",762,185],["F3-Laptop1","laptop",425,452],["F3-Laptop2","laptop",425,522],
+ ["F1-Router","rt",600,308],["F1-Switch","sw",655,372],
+ ["F1-PC1","pc",793,275],["F1-Printer1","printer",870,287],["F1-PC2","pc",765,345],["F1-Printer2","printer",822,350],
+ ["F1-Access Point","ap",893,358],["F1-PC3","pc",810,436],["F1-Printer3","printer",872,442],
+ ["DHCP-DNS","srv",596,438],["Access Point0","ap0",661,440],
+ ["F1-Laptop1","laptop",580,532],["F1-Tablet1","tablet",663,545],["Smartphone0","phone",752,556],
+ ["IoT0","iot",1062,324],
+ ["FW","rt",467,632],["DMZ-Switch","sw",403,698],["RADIUS","srv",571,665],["WEB-DNS","srv",550,752]];
+const M={pc:"PC-PT",laptop:"Laptop-PT",printer:"Printer-PT",phone:"SMARTPHONE-PT",tablet:"TabletPC-PT",
+ ap:"AccessPoint-PT",ap0:"Access Point-PT",sw:"2960-24TT",rt:"2911",srv:"Server-PT",iot:"Temperature Monitor"};
+const W=[["F3-Switch","F3-Router"],["F3-Switch","F3-PC1"],["F3-Switch","F3-Printer1"],["F3-Switch","F3-PC2"],
+ ["F3-Switch","F3-Printer2"],["F3-Switch","F3-Access Point"],
+ ["F2-Router","F2-Switch"],["F2-Switch","F2-Access Point"],["F2-Switch","F2-Printer1"],["F2-Switch","F2-PC1"],
+ ["F2-Switch","F2-Printer2"],["F2-Switch","F2-PC2"],["F2-Switch","F2-Printer3"],["F2-Switch","F2-PC3"],
+ ["F1-Router","F1-Switch"],["F1-Switch","F1-PC1"],["F1-Switch","F1-Printer1"],["F1-Switch","F1-PC2"],
+ ["F1-Switch","F1-Printer2"],["F1-Switch","F1-Access Point"],["F1-Switch","F1-PC3"],["F1-Switch","F1-Printer3"],
+ ["F1-Switch","DHCP-DNS"],["F1-Switch","Access Point0"],
+ ["FW","DMZ-Switch"],["DMZ-Switch","RADIUS"],["DMZ-Switch","WEB-DNS"]];
+const R=[["F3-Router","F2-Router","10.10.10.0/30",477,263],["F3-Router","F1-Router","10.10.10.4/30",578,263],
+ ["F2-Router","F1-Router","10.10.10.8/30",520,317]];
+const WL=[["F2-Access Point","F2-Smartphone2"],["F2-Access Point","F2-Smartphone1"],["F2-Access Point","F2-Laptop1"],
+ ["F3-Access Point","F3-Laptop1"],["F3-Access Point","F3-Laptop2"],
+ ["F1-Access Point","F1-Laptop1"],["F1-Access Point","F1-Tablet1"],["F1-Access Point","IoT0"],
+ ["Access Point0","Smartphone0"]];
+const ST='stroke="#2f5d78" stroke-width="1.3"';
+const ICON={
+ pc:`<rect x="-17" y="-14" width="22" height="17" rx="2" fill="#dfeaf2" ${ST}/><rect x="-14" y="-11" width="16" height="11" fill="#6fb0d8"/><rect x="-10" y="4" width="14" height="3" fill="#b9cbd8" ${ST}/><rect x="8" y="-12" width="9" height="20" rx="1" fill="#cfdde8" ${ST}/>`,
+ laptop:`<path d="M-14-12h28v17h-28z" fill="#dfeaf2" ${ST}/><rect x="-11" y="-9" width="22" height="11" fill="#6fb0d8"/><path d="M-18 5h36l4 6h-44z" fill="#b9cbd8" ${ST}/>`,
+ printer:`<rect x="-16" y="-4" width="32" height="14" rx="2" fill="#9db4c4" ${ST}/><rect x="-10" y="-13" width="20" height="10" fill="#fff" ${ST}/><rect x="-10" y="6" width="20" height="5" fill="#fff" ${ST}/>`,
+ phone:`<g transform="rotate(35)"><rect x="-6" y="-15" width="12" height="28" rx="2" fill="#7c8fa0" ${ST}/><rect x="-4" y="-11" width="8" height="17" fill="#bfe0f5"/></g><path d="M-9-14l-4-8" stroke="#2f5d78" stroke-width="1.6"/>`,
+ tablet:`<rect x="-16" y="-12" width="32" height="24" rx="3" fill="#cfe3d9" ${ST}/><rect x="-13" y="-9" width="26" height="18" fill="#e9f6ef"/>`,
+ ap:`<rect x="-20" y="-5" width="40" height="11" rx="2" fill="#5f8fa0" ${ST}/><path d="M-14-5l-2-9M14-5l2-9" stroke="#2f5d78" stroke-width="2"/><path d="M-12 1h24" stroke="#cfe6ee" stroke-width="1.6" stroke-dasharray="2 2"/>`,
+ ap0:`<rect x="-20" y="-4" width="40" height="10" rx="2" fill="#8fb0bd" ${ST}/><path d="M-12 1h24" stroke="#fff" stroke-width="1.6" stroke-dasharray="2 2"/>`,
+ sw:`<rect x="-20" y="-7" width="40" height="14" rx="3" fill="#4d8fa5" ${ST}/><path d="M-13-2h10m-3-3l3 3-3 3M13 3h-10m3-3l-3 3 3 3" stroke="#fff" fill="none" stroke-width="1.4"/>`,
+ rt:`<ellipse cx="0" cy="-5" rx="17" ry="7" fill="#7fb3c8" ${ST}/><path d="M-17-5v11a17 7 0 0 0 34 0v-11" fill="#4d8fa5" ${ST}/><path d="M-9-5h18m-4-3l4 3-4 3M-9-5l4-3m-4 3l4 3" stroke="#fff" fill="none" stroke-width="1.3"/>`,
+ srv:`<rect x="-10" y="-16" width="20" height="32" rx="2" fill="#5f8fa0" ${ST}/><path d="M-6-9h12M-6-4h12M-6 1h12" stroke="#cfe6ee" stroke-width="1.4"/><circle cx="0" cy="10" r="2" fill="#2f5d78"/>`,
+ iot:`<rect x="-33" y="-19" width="66" height="38" rx="3" fill="#e9e9e9" stroke="#555" stroke-width="1.5"/><rect x="-30" y="-16" width="60" height="9" fill="#fff"/><text x="0" y="-9" text-anchor="middle" font-size="5.5" font-weight="700">TEMPERATURE</text><rect x="-24" y="-4" width="48" height="17" rx="2" fill="#f7f7f7" stroke="#777"/><text x="0" y="8" text-anchor="middle" font-size="10" fill="#333">13.29 C</text>`
+};
+const pos={}; D.forEach(d=>pos[d[0]]=[d[2],d[3]]);
+
+/* ================= MODELO DE RED (según el informe) ================= */
+const $=s=>document.querySelector(s), NS="http://www.w3.org/2000/svg";
+const TY={}; D.forEach(d=>TY[d[0]]=d[1]);
+const VL={"F3-PC1":10,"F3-Printer1":10,"F3-PC2":20,"F3-Printer2":20,"F3-Access Point":20,"F3-Laptop1":20,"F3-Laptop2":20,
+ "F2-Access Point":30,"F2-Printer1":30,"F2-PC1":30,"F2-Smartphone1":30,"F2-Smartphone2":30,"F2-Laptop1":30,"F2-Printer2":40,"F2-PC2":40,"F2-Printer3":50,"F2-PC3":50,
+ "F1-PC1":80,"F1-Printer1":80,"F1-PC2":70,"F1-Printer2":70,"F1-Access Point":60,"F1-Laptop1":60,"F1-Tablet1":60,"IoT0":60,"Access Point0":90,"Smartphone0":90,
+ "F1-PC3":60,"F1-Printer3":60,"DHCP-DNS":60};
+const VN={10:"TI",20:"Administración",30:"Ventas",40:"Recursos Humanos",50:"Finanzas",60:"Logística",70:"Tienda",80:"Recepción",90:"Invitados"};
+const VR={10:"F3-Router",20:"F3-Router",30:"F2-Router",40:"F2-Router",50:"F2-Router",60:"F1-Router",70:"F1-Router",80:"F1-Router",90:"F1-Router"};
+const S={10:1,20:2,30:3,40:4,50:5,60:6,70:7,80:8,90:9};
+const RS={"F3-Router":"F3-Switch","F2-Router":"F2-Switch","F1-Router":"F1-Switch","FW":"DMZ-Switch"};
+// [A, B, red, ipA, ipB, ifA, ifB]
+const RL=[["F3-Router","F2-Router","10.10.10.0/30","10.10.10.2","10.10.10.1","Serial0/2/1","Serial0/1/0"],
+ ["F3-Router","F1-Router","10.10.10.4/30","10.10.10.6","10.10.10.5","Serial0/2/0","Serial0/2/0"],
+ ["F2-Router","F1-Router","10.10.10.8/30","10.10.10.10","10.10.10.9","Serial0/1/1","Serial0/2/1"],
+ ["F1-Router","FW","10.10.20.0/30","10.10.20.1","10.10.20.2","GigabitEthernet0/1","GigabitEthernet0/0"]];
+const WP={}; WL.forEach(l=>WP[l[1]]=l[0]);
+const H={},cnt={},HN={},arp=new Set(),RIP={},DNSN={"web.clinica.local":"192.168.100.11","radius.clinica.local":"192.168.100.10","dhcp.clinica.local":"192.168.6.10"};
+D.forEach(([id,t])=>{
+ if(["ap","ap0","sw","rt"].includes(t))return;
+ if(id=="RADIUS"||id=="WEB-DNS") H[id]={id,ip:id=="RADIUS"?"192.168.100.10":"192.168.100.11",gw:"192.168.100.1",v:0,up:[id,"DMZ-Switch","FW"]};
+ else{const v=VL[id],r=VR[v],ap=WP[id];cnt[v]=(cnt[v]||10)+(id=="DHCP-DNS"?0:1);
+  H[id]={id,ip:id=="DHCP-DNS"?"192.168.6.10":`192.168.${S[v]}.${cnt[v]}`,gw:`192.168.${S[v]}.1`,v,up:ap?[id,ap,RS[r],r]:[id,RS[r],r]};}
+ const h=H[id];h.r=h.up[h.up.length-1];h.sw=h.up[h.up.length-2];
+});
+const SUB=Object.keys(VN).map(v=>({net:`192.168.${S[v]}.0/24`,r:VR[v],ifc:`GigabitEthernet0/0.${v}`,ip:`192.168.${S[v]}.1`,v:+v}));
+SUB.push({net:"192.168.100.0/24",r:"FW",ifc:"GigabitEthernet0/1",ip:"192.168.100.1"});
+["F3-Router","F2-Router","F1-Router","FW"].forEach(r=>{const s=SUB.find(x=>x.r==r);H[r]={id:r,ip:s.ip,up:[r],r,router:1};SUB.filter(x=>x.r==r).forEach(x=>RIP[x.ip]=r)});
+RL.forEach(l=>{RIP[l[3]]=l[0];RIP[l[4]]=l[1]});
+const ALL=[...W,...R.map(x=>[x[0],x[1]]),["F1-Router","FW"]];
+const k=(a,b)=>[a,b].sort().join("|"), down=new Set(), wl=new Set(WL.map(l=>k(l[0],l[1])));
+const isUp=(a,b)=>wl.has(k(a,b))||!down.has(k(a,b));
+const isR=x=>TY[x]=="rt";
+// interfaces con vecino (para CLI)
+function ifm(id){
+ if(isR(id)){const a=RL.filter(l=>l[0]==id||l[1]==id).map(l=>l[0]==id?{n:l[5],peer:l[1]}:{n:l[6],peer:l[0]});
+  a.push({n:id=="FW"?"GigabitEthernet0/1":"GigabitEthernet0/0",peer:RS[id]});return a;}
+ let n=0;return ALL.filter(l=>l.includes(id)).map(l=>{const p=l[0]==id?l[1]:l[0];return{n:isR(p)?"Fa0/1":"Fa0/"+(2+n++),peer:p}});
+}
+const nbs=r=>RL.filter(l=>(l[0]==r||l[1]==r)&&isUp(l[0],l[1])).map(l=>l[0]==r?{n:l[1],ip:l[4],ifc:l[5]}:{n:l[0],ip:l[3],ifc:l[6]});
+function bfs(a,b){const q=[[a]],seen=new Set([a]);while(q.length){const p=q.shift(),c=p[p.length-1];if(c==b)return p;nbs(c).forEach(x=>{if(!seen.has(x.n)){seen.add(x.n);q.push([...p,x.n])}})}return null}
+const linkIp=(x,from)=>{const l=RL.find(l=>(l[0]==x&&l[1]==from)||(l[1]==x&&l[0]==from));return l[0]==x?l[3]:l[4]};
+function rtab(r){const o=[];
+ SUB.filter(s=>s.r==r).forEach(s=>o.push(`C    ${s.net} is directly connected, ${s.ifc}`));
+ RL.filter(l=>(l[0]==r||l[1]==r)&&isUp(l[0],l[1])).forEach(l=>o.push(`C    ${l[2]} is directly connected, ${l[0]==r?l[5]:l[6]}`));
+ SUB.filter(s=>s.r!=r&&r!="FW").forEach(s=>{const p=bfs(r,s.r);if(p){const x=nbs(r).find(z=>z.n==p[1]);o.push(`O    ${s.net} [110/${64*(p.length-1)+1}] via ${x.ip}, ${x.ifc}`)}});
+ if(r=="FW")o.push("S*   0.0.0.0/0 [1/0] via 10.10.20.1");return o}
+function route(s,d){const a=H[s],b=H[d];let p;
+ if(a.sw&&a.sw==b.sw&&a.v==b.v) p=[...a.up.slice(0,-1),...b.up.slice(0,-1).reverse().slice(1)];
+ else{const ch=bfs(a.r,b.r);if(!ch)return{p:a.up,ok:false,why:"unr",gw:a.gw||a.ip};
+  p=[...a.up,...ch.slice(1),...b.up.slice().reverse().slice(1)]}
+ for(let i=0;i<p.length-1;i++)if(!isUp(p[i],p[i+1]))return{p:p.slice(0,i+1),ok:false,why:"cab"};
+ return{p,ok:true}}
+function res(x){x=x.toLowerCase().replace(/\s+/g,"");if(DNSN[x])x=DNSN[x];
+ for(const i in H)if(H[i].ip==x||i.toLowerCase().replace(/\s+/g,"")==x)return{id:i,ip:H[i].ip};
+ return RIP[x]?{id:RIP[x],ip:x}:null}
+function doPing(s,x){const t=res(x);if(!t)return{L:["Ping request could not find host "+x+". Please check the name and try again."]};
+ const r=route(s,t.id),L=[`\nPinging ${t.ip} with 32 bytes of data:\n`],a=H[s],key=s+">"+t.id,first=!arp.has(key)&&!a.router;
+ const nr=r.p.filter(isR).length,ttl=128-nr;let okc=0,ts=[];
+ for(let i=0;i<4;i++){
+  if(!r.ok)L.push(r.why=="unr"?`Reply from ${r.gw}: Destination host unreachable.`:"Request timed out.");
+  else if(i==0&&first)L.push("Request timed out.");
+  else{const m=Math.max(1,r.p.length-2+Math.floor(Math.random()*3));ts.push(m);okc++;L.push(`Reply from ${t.ip}: bytes=32 time=${m}ms TTL=${ttl}`)}}
+ if(r.ok)arp.add(key);
+ L.push(`\nPing statistics for ${t.ip}:\n    Packets: Sent = 4, Received = ${okc}, Lost = ${4-okc} (${(4-okc)*25}% loss),`);
+ if(okc)L.push(`Approximate round trip times in milli-seconds:\n    Minimum = ${Math.min(...ts)}ms, Maximum = ${Math.max(...ts)}ms, Average = ${Math.round(ts.reduce((u,v)=>u+v)/ts.length)}ms`);
+ return{L,r}}
+function doTrace(s,x){const t=res(x);if(!t)return{L:["Unable to resolve target system name "+x+"."]};
+ const r=route(s,t.id),a=H[s],L=[`\nTracing route to ${t.ip} over a maximum of 30 hops:\n`];let n=0,prev=null;
+ r.p.forEach(x=>{if(!isR(x)||x==s||x==t.id){prev=x;return}
+  const ip=isR(prev)?linkIp(x,prev):a.gw;L.push(`${String(++n).padStart(3)}   ${Math.floor(Math.random()*3)} ms   ${Math.floor(Math.random()*3)} ms   ${Math.floor(Math.random()*3)} ms   ${ip}`);prev=x});
+ if(r.ok)L.push(`${String(++n).padStart(3)}   1 ms   1 ms   1 ms   ${t.ip}\n\nTrace complete.`);
+ else L.push(`${String(++n).padStart(3)}   *        *        *        Request timed out.`);
+ return{L,r}}
+
+/* ================= DIBUJO ================= */
+let mode="sel",src=null;const EV=[];
+const ST_TXT={sel:"Haz clic en un equipo para abrir su consola.",pdu:"PDU: elige el equipo de origen y luego el de destino.",cab:"Haz clic sobre un cable para cortarlo o repararlo."};
+function render(){let o="";
+ BOX.forEach(b=>o+=`<rect x="${b[0]}" y="${b[1]}" width="${b[2]}" height="${b[3]}" fill="${b[4]}"/>`);
+ const tri=(a,b,c)=>{const[x1,y1]=pos[a],[x2,y2]=pos[b],dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,
+  cx=x1+ux*24,cy=y1+uy*24,nx=-uy,ny=ux,s=5;
+  return `<polygon fill="${c}" points="${cx+ux*s},${cy+uy*s} ${cx-ux*s+nx*s},${cy-uy*s+ny*s} ${cx-ux*s-nx*s},${cy-uy*s-ny*s}"/>`};
+ const line=(a,b,att)=>`<line x1="${pos[a][0]}" y1="${pos[a][1]}" x2="${pos[b][0]}" y2="${pos[b][1]}" ${att}/>`;
+ const cable=(a,b,att)=>{const d=down.has(k(a,b)),c=d?"#e01818":"#3fb83f";
+  const mx=(pos[a][0]+pos[b][0])/2,my=(pos[a][1]+pos[b][1])/2;
+  return line(a,b,d?'stroke="#aaa" stroke-width="2.4" stroke-dasharray="4 4"':att)+tri(a,b,c)+tri(b,a,c)+
+   (d?`<text x="${mx}" y="${my+5}" text-anchor="middle" font-size="16" font-weight="700" fill="#e01818">✕</text>`:"")};
+ WL.forEach(l=>o+=line(l[0],l[1],'stroke="#a6a6a6" stroke-width="4.5" stroke-dasharray="1.6 2.2"'));
+ o+=cable("F1-Router","FW",'stroke="#111" stroke-width="2.4" stroke-dasharray="8 5"');
+ W.forEach(l=>o+=cable(l[0],l[1],'stroke="#111" stroke-width="2.6"'));
+ R.forEach(l=>o+=cable(l[0],l[1],'stroke="#e01818" stroke-width="2.4"'));
+ ALL.forEach(l=>o+=line(l[0],l[1],`class="hit" data-k="${k(l[0],l[1])}" stroke="transparent" stroke-width="14"`));
+ D.forEach(d=>{const[id,t,x,y]=d,dy=t==="iot"?30:(t==="sw"||t==="rt"?20:26),h=H[id];
+  const tip=h?`${id} · ${M[t]}\n${h.ip}${h.v?" · VLAN "+h.v:""}`:`${id} · ${M[t]}`;
+  o+=`<g class="dev" data-id="${id}" transform="translate(${x},${y})"><title>${tip}</title>${src==id?'<circle r="26" fill="none" stroke="#e08a00" stroke-width="3"/>':""}${TR.bad?(TR.bad.has(id)?'<circle r="27" fill="none" stroke="#e01818" stroke-width="3"/>':'<circle r="27" fill="none" stroke="#1a8a3a" stroke-width="2.5"/>'):""}${ICON[t]}</g>`+
+  `<text x="${x}" y="${y+dy}" text-anchor="middle" font-size="9.5">${M[t]}</text>`+
+  `<text x="${x}" y="${y+dy+11}" text-anchor="middle" font-size="9.5">${HN[id]||id}</text>`;});
+ R.forEach(l=>o+=`<text x="${l[3]}" y="${l[4]}" text-anchor="middle" font-size="10">${l[2]}</text>`);
+ LAB.forEach(l=>{const w=l[0].length*5.4+8;
+  o+=`<rect x="${l[1]-3}" y="${l[2]-10}" width="${w}" height="14" fill="#fff" stroke="#9a9a9a" stroke-width=".6"/><text x="${l[1]+1}" y="${l[2]}" font-size="9.5">${l[0]}</text>`;});
+ $("#m").innerHTML=o;$("#s").classList.toggle("cab",mode=="cab");$("#st").textContent=ST_TXT[mode];
+ $("#ev tbody").innerHTML=EV.slice(0,8).map(e=>`<tr><td style="color:${e.ok?"#1a8a3a":"#c22"}">${e.ok?"Exitoso":"Fallido"}</td><td>${e.s}</td><td>${e.d}</td><td>${e.n}</td></tr>`).join("")}
+function anim(p,ok){const g=$("#pk"),seq=ok?[...p,...p.slice(0,-1).reverse()]:p,e=document.createElementNS(NS,"rect");
+ e.setAttribute("width",14);e.setAttribute("height",10);e.setAttribute("rx",2);e.setAttribute("fill",ok?"#f5c542":"#e04040");e.setAttribute("stroke","#333");g.append(e);
+ let i=0,t0=performance.now();const T=360;
+ const put=(a,b,f)=>{e.setAttribute("x",pos[a][0]+(pos[b][0]-pos[a][0])*f-7);e.setAttribute("y",pos[a][1]+(pos[b][1]-pos[a][1])*f-5)};
+ const end=()=>{e.remove();const l=pos[seq[seq.length-1]],m=document.createElementNS(NS,"text");
+  m.setAttribute("x",l[0]);m.setAttribute("y",l[1]-14);m.setAttribute("text-anchor","middle");m.setAttribute("font-size",22);m.setAttribute("font-weight",700);
+  m.setAttribute("fill",ok?"#1a8a3a":"#e01818");m.textContent=ok?"✔":"✖";g.append(m);setTimeout(()=>m.remove(),1400)};
+ if(seq.length<2){end();return}
+ (function f(now){const q=(now-t0)/T;if(q>=1){i++;t0=now;if(i>=seq.length-1){end();return}}put(seq[i],seq[i+1],Math.min(1,(now-t0)/T));requestAnimationFrame(f)})(t0)}
+$("#s").addEventListener("click",e=>{const h=e.target.closest(".hit"),g=e.target.closest("[data-id]");
+ if(mode=="cab"&&h){const key=h.dataset.k;down.has(key)?down.delete(key):down.add(key);TR={};render();return}
+ if(!g)return;const id=g.dataset.id;
+ if(mode=="pdu"){if(!H[id]){$("#st").textContent="Ese equipo no tiene IP. Elige un PC, laptop, servidor, impresora…";return}
+  if(!src){src=id;render();return}
+  const r=route(src,id);EV.unshift({ok:r.ok,s:src,d:id,n:r.p.length-1});anim(r.p,r.ok);src=null;render();return}
+ if(mode=="sel")openT(id)});
+[["sel","#m-sel"],["pdu","#m-pdu"],["cab","#m-cab"]].forEach(([m,b])=>$(b).onclick=()=>{mode=m;src=null;["sel","pdu","cab"].forEach(x=>$("#m-"+x).classList.toggle("on",x==m));render()});
+$("#rst").onclick=()=>{down.clear();TR={};render()};
+
+/* ================= CONSOLA ================= */
+const TS={};let cur=null;
+const norm=x=>x.toLowerCase().replace(/^(gigabitethernet|gig|gi|g)(?=\d)/,"gig").replace(/^(fastethernet|fa|f)(?=\d)/,"fa").replace(/^(serial|se|s)(?=\d)/,"se");
+function prompt(id){const s=TS[id];return H[id]&&!H[id].router?"C:\\>":(HN[id]||id)+[">","#","(config)#","(config-if)#"][s.m]}
+function openT(id){cur=id;const t=TY[id];
+ TS[id]=TS[id]||{m:0,h:[],hi:0,o:[`${M[t]} · ${id}`+(H[id]?` · ${H[id].ip}`:""),"Escribe ? para ver los comandos.",""]};
+ if(["ap","ap0","printer","iot"].includes(t)&&!TS[id].n){TS[id].n=1;TS[id].o.push(t=="printer"||t=="iot"?"Dispositivo sin consola. Se puede usar como origen o destino de una PDU.":"Punto de acceso sin consola: conecta a sus clientes a VLAN "+VL[id]+".")}
+ $("#term").style.display="block";$("#tn").textContent=id+" · "+M[t];draw();$("#in").focus()}
+function draw(){const s=TS[cur];s.o=s.o.slice(-300);$("#out").textContent=s.o.join("\n");$("#out").scrollTop=1e6;$("#pr").textContent=prompt(cur)}
+$("#tx").onclick=()=>$("#term").style.display="none";
+$("#in").addEventListener("keydown",e=>{const s=TS[cur];
+ if(e.key=="ArrowUp"){s.hi=Math.max(0,s.hi-1);$("#in").value=s.h[s.hi]||"";e.preventDefault();return}
+ if(e.key=="ArrowDown"){s.hi=Math.min(s.h.length,s.hi+1);$("#in").value=s.h[s.hi]||"";return}
+ if(e.key!="Enter")return;const line=$("#in").value;$("#in").value="";if(line.trim())s.h.push(line);s.hi=s.h.length;
+ s.o.push(prompt(cur)+line);const r=run(cur,s,line.trim());if(r){if(r.L)s.o.push(...r.L);if(r.r)anim(r.r.p,r.r.ok)}if($("#term").style.display!="none")draw();});
+function run(id,s,line){if(!line)return;const t=line.split(/\s+/);
+ return H[id]&&!H[id].router?hostCmd(id,t):netCmd(id,s,t)}
+function hostCmd(id,t){const a=H[id],c=t[0].toLowerCase(),arg=t.slice(1).join(" ");
+ if(c=="ipconfig"){
+  if(/renew/i.test(arg)){const r=route(id,RIP[a.gw]);
+   return{L:r.ok?[`DHCP: oferta del pool del router ${a.gw} (ip dhcp pool)`,`IP asignada: ${a.ip}  Máscara: 255.255.255.0  Gateway: ${a.gw}`]:["DHCP request failed.","IP Address......: 169.254.0.1 (APIPA)"]}}
+  return{L:["","FastEthernet0 Connection:"+(WP[id]?" (inalámbrico vía "+WP[id]+")":""),`   IPv4 Address.......: ${a.ip}`,"   Subnet Mask........: 255.255.255.0",`   Default Gateway....: ${a.gw}`,`   DNS Server.........: ${a.v==0?"0.0.0.0":id=="DHCP-DNS"?"192.168.6.10":a.gw}`,a.v?`   VLAN...............: ${a.v} (${VN[a.v]})`:"   Zona...............: DMZ"]}}
+ if(c=="ping"||c=="tracert"||c=="traceroute"){if(!arg)return{L:["Usage: "+c+" destination"]};const r=c=="ping"?doPing(id,arg):doTrace(id,arg);return r}
+ if(c=="nslookup"){if(!arg)return{L:["Usage: nslookup name"]};const ok=id=="DHCP-DNS"||route(id,"DHCP-DNS").ok,ip=DNSN[arg.toLowerCase()];
+  return{L:!ok?["DNS request timed out."]:ip?["Server: dhcp-dns.clinica.local","Address: 192.168.6.10","",`Name:    ${arg}`,`Address: ${ip}`]:["*** No se encontró "+arg]}}
+ if(c=="help"||c=="?")return{L:["ipconfig [/renew] · ping <ip|nombre|equipo> · tracert <destino> · nslookup <nombre>","Nombres: web.clinica.local, radius.clinica.local, dhcp.clinica.local","También puedes escribir el nombre del equipo, p. ej. ping F3-PC1"]};
+ return{L:["Invalid Command."]}}
+function netCmd(id,s,t){const sw=TY[id]=="sw",c=t[0].toLowerCase();
+ const is=(...w)=>w.every((x,i)=>t[i]&&x.startsWith(t[i].toLowerCase()));
+ if(c=="?")return{L:s.m>=2?["hostname <nombre> · interface <if> · shutdown · no shutdown · exit · end"]:["enable · disable · configure terminal · exit","show ip route · show ip interface brief · show ip ospf neighbor","show cdp neighbors · show vlan brief · show running-config","ping <destino> · traceroute <destino>"]};
+ if(s.m>=2){
+  if(c=="exit"){s.m=s.m==3?2:1;return}
+  if(c=="end"){s.m=1;return}
+  if(s.m==2&&c=="hostname"&&t[1]){HN[id]=t[1];render();return}
+  if(s.m==2&&is("interface")&&t[1]){const p=ifm(id).find(x=>norm(x.n)==norm(t.slice(1).join("")));if(!p)return{L:["% Invalid interface."]};s.m=3;s.i=p;return}
+  if(s.m==3&&is("shutdown")){down.add(k(id,s.i.peer));render();return{L:[`%LINK-5-CHANGED: Interface ${s.i.n}, changed state to administratively down`]}}
+  if(s.m==3&&c=="no"&&t[1]&&"shutdown".startsWith(t[1])){down.delete(k(id,s.i.peer));render();return{L:[`%LINK-5-CHANGED: Interface ${s.i.n}, changed state to up`]}}
+  return{L:["% Invalid input detected."]}}
+ if(is("enable")){s.m=1;return}
+ if(is("disable")){s.m=0;return}
+ if(is("configure")&&s.m==1){s.m=2;return{L:["Enter configuration commands, one per line.  End with CNTL/Z."]}}
+ if(c=="exit"){if(s.m==1)s.m=0;else $("#term").style.display="none";return}
+ if(is("show","ip","route")){if(sw)return{L:["% IP routing not enabled"]};return{L:["Codes: C - connected, O - OSPF","","Gateway of last resort is not set","",...rtab(id)]}}
+ if(is("show","ip","interface","brief")){if(sw)return{L:["% Switch L2: sin interfaces IP"]};
+  const L=["Interface              IP-Address      OK? Method Status                Protocol"],f=(n,ip,u)=>L.push(`${n.padEnd(23)}${ip.padEnd(16)}YES manual ${u?"up":"administratively down"}`.padEnd(63)+(u?"up":"down"));
+  SUB.filter(x=>x.r==id).forEach(x=>f(x.ifc,x.ip,!down.has(k(id,RS[id]))));
+  RL.filter(l=>l[0]==id||l[1]==id).forEach(l=>f(l[0]==id?l[5]:l[6],l[0]==id?l[3]:l[4],!down.has(k(l[0],l[1]))));return{L}}
+ if(is("show","ip","ospf","neighbor")){if(sw)return{L:["% OSPF no disponible en switch L2"]};
+  return{L:["Neighbor ID      Pri   State     Dead Time   Address       Interface",...nbs(id).map(x=>`${H[x.n].ip.padEnd(16)}1     FULL/-    00:00:33    ${x.ip.padEnd(14)}${x.ifc}`)]}}
+ if(is("show","cdp","neighbors")){return{L:["Device ID         Local Intrfce   Platform",...ifm(id).filter(x=>isUp(id,x.peer)).map(x=>`${x.peer.padEnd(19)}${x.n.padEnd(16)}${M[TY[x.peer]]}`)]}}
+ if(is("show","vlan","brief")){if(!sw)return{L:["% Solo en switches"]};
+  const vs=Object.keys(VN).filter(v=>RS[VR[v]]==id),pr=ifm(id).filter(x=>!isR(x.peer));
+  if(!vs.length)return{L:["VLAN Name       Ports","1    default    "+pr.map(x=>x.n).join(", ")]};
+  return{L:["VLAN Name               Ports",...vs.map(v=>`${v.padEnd(5)}${VN[v].padEnd(21)}${pr.filter(x=>VL[x.peer]==v).map(x=>x.n).join(", ")}`),"Trunk: Fa0/1 → "+RS[id].replace("Switch","Router")]}}
+ if(is("show","running-config")){if(sw)return{L:["hostname "+(HN[id]||id),"vlan "+Object.keys(VN).filter(v=>RS[VR[v]]==id).join(","),"interface FastEthernet0/1"," switchport mode trunk"]};
+  const L=["hostname "+(HN[id]||id),"!"];SUB.filter(x=>x.r==id).forEach(x=>L.push(`interface ${x.ifc}`,...(x.v?[` encapsulation dot1Q ${x.v}`]:[]),` ip address ${x.ip} 255.255.255.0`,"!"));
+  RL.filter(l=>l[0]==id||l[1]==id).forEach(l=>L.push(`interface ${l[0]==id?l[5]:l[6]}`,` ip address ${l[0]==id?l[3]:l[4]} 255.255.255.252`,"!"));
+  L.push("router ospf 1",...SUB.filter(x=>x.r==id).map(x=>` network ${x.net.split("/")[0]} 0.0.0.255 area 0`),...RL.filter(l=>l[0]==id||l[1]==id).map(l=>` network ${l[2].split("/")[0]} 0.0.0.3 area 0`));return{L}}
+ if(c=="ping"||is("traceroute")){if(sw)return{L:["% Switch L2 sin IP de gestión"]};if(!t[1])return{L:["% Incomplete command."]};return c=="ping"?doPing(id,t[1]):doTrace(id,t[1])}
+ return{L:["% Invalid input detected. Escribe ? para ver los comandos."]}}
+let TR={};
+function testAll(){
+ const hs=Object.keys(H).filter(i=>!H[i].router),lan=hs.filter(i=>H[i].v),R=[],bad=new Set();
+ const row=(n,ok,d)=>R.push([n,ok,d]),ping=(a,b)=>route(a,b).ok;
+ const cb=ALL.filter(l=>!isUp(l[0],l[1]));cb.forEach(l=>{bad.add(l[0]);bad.add(l[1])});
+ row(`Cables (${ALL.length} enlaces)`,!cb.length,cb.length?"Cortados: "+cb.map(l=>l.join(" ↔ ")).join(", "):"Todos conectados, luces verdes");
+ const nd=lan.filter(i=>i!="DHCP-DNS"&&!ping(i,RIP[H[i].gw]));nd.forEach(i=>bad.add(i));
+ row(`Asignación de IP por DHCP (${lan.length} equipos)`,!nd.length,nd.length?"Sin IP: "+nd.join(", "):"Todos alcanzan el pool DHCP (ip dhcp pool) de su router");
+ const ng=lan.filter(i=>!ping(i,RIP[H[i].gw]));ng.forEach(i=>bad.add(i));
+ row("Puerta de enlace (gateway)",!ng.length,ng.length?"No alcanzan su gateway: "+ng.join(", "):"Cada equipo alcanza el router de su VLAN");
+ let tot=0,okc=0;const nm=new Set();
+ hs.forEach(a=>hs.forEach(b=>{if(a==b)return;tot++;if(ping(a,b))okc++;else nm.add(a)}));nm.forEach(i=>bad.add(i));
+ row("Conectividad entre VLAN, pisos y DMZ",okc==tot,`${okc} de ${tot} combinaciones origen→destino llegan`+(nm.size?". Fallan desde: "+[...nm].join(", "):""));
+ const ips=Object.values(H).map(h=>h.ip);
+ row("IP duplicadas",new Set(ips).size==ips.length,new Set(ips).size==ips.length?"Ninguna: cada equipo tiene IP única":"Hay IP repetidas");
+ const os=Object.keys(H).filter(i=>H[i].router).map(r=>({r,n:nbs(r).length,e:RL.filter(l=>l[0]==r||l[1]==r).length}));
+ row("Enrutamiento OSPF (vecinos)",os.every(x=>x.n==x.e),os.map(x=>`${x.r} ${x.n}/${x.e}`).join(" · "));
+ if(!cb.length){const fl=[];RL.slice(0,3).forEach(l=>{down.add(k(l[0],l[1]));if(!hs.every(a=>hs.every(b=>a==b||ping(a,b))))fl.push(l[0]+" ↔ "+l[1]);down.delete(k(l[0],l[1]))});
+  row("Redundancia entre pisos",!fl.length,fl.length?"La red se cae si falla: "+fl.join(", "):"Si falla cualquiera de los 3 enlaces entre routers, la red sigue por la ruta alterna")}
+ TR={bad};render();
+ const nb=R.filter(r=>!r[1]).length;
+ $("#rep").style.display="block";
+ $("#rep").innerHTML=`<b style="font-size:13px;color:${nb?"#c22":"#1a8a3a"}">${nb?"✖ "+nb+" prueba(s) con problemas":"✔ Todas las pruebas pasaron"}</b><table><tr><th>Prueba</th><th>Resultado</th><th>Detalle</th></tr>`+
+  R.map(r=>`<tr><td>${r[0]}</td><td style="color:${r[1]?"#1a8a3a":"#c22"}">${r[1]?"✔ Correcto":"✖ Falla"}</td><td>${r[2]}</td></tr>`).join("")+
+  `</table><table><tr><th>Equipo</th><th>VLAN</th><th>IP</th><th>Gateway</th><th>Asignación</th><th>Estado</th></tr>`+
+  hs.map(i=>`<tr><td>${i}</td><td>${H[i].v||"DMZ"}</td><td>${H[i].ip}</td><td>${H[i].gw}</td><td>${H[i].v?(i=="DHCP-DNS"?"Estática (servidor)":"DHCP"):"Estática (DMZ)"}</td><td style="color:${bad.has(i)?"#c22":"#1a8a3a"}">${bad.has(i)?"✖":"✔"}</td></tr>`).join("")+"</table>";
+}
+$("#test").onclick=testAll;
+render();
+</script>
+<style>
+body{background:#eef3f6}
+#hd{text-align:center;padding:18px 12px 14px;background:linear-gradient(135deg,#e1f1f8,#c6e1ec);border-bottom:1px solid #b2d0de}
+#hd h1{margin:0;font-size:24px;font-weight:700;color:#1f4e66;letter-spacing:.3px}
+#hd p{margin:4px 0 8px;font-size:13px;color:#47677a}
+#pill{display:inline-block;padding:3px 14px;border-radius:12px;background:#fff;border:1px solid #b2d0de;font:600 12px Arial;color:#6a7f8c}
+#pill.on{color:#1a8a3a;border-color:#1a8a3a}
+#app{max-width:1180px;margin:0 auto;padding:12px;font:13px Arial}
+.card{background:#fff;border:1px solid #d6e2ea;border-radius:10px;box-shadow:0 1px 3px #0001;padding:12px;margin-bottom:12px;scroll-margin-top:12px}
+.ct,.grp h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#4d7387}
+.grp{margin-bottom:12px}.grp:last-child{margin-bottom:0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#app button{font:12px Arial;padding:6px 11px;border:1px solid #2f5d78;background:#fff;color:#2f5d78;border-radius:5px;cursor:pointer}
+#app button.on,#app button.pri{background:#2f5d78;color:#fff}
+#app button:disabled{opacity:.45;cursor:default}
+#app button.fb{border-color:#c46a00;color:#a35200;background:#fff8ee}
+#app button.dz{border-color:#b33;color:#b33}
+#app select,#app input[type=number]{font:12px Arial;padding:3px;border:1px solid #9bb6c4;border-radius:4px}
+.hint{margin:8px 0 0!important;font-size:12px;color:#5c7686}
+#tc{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:50;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:90%}
+.toast{background:#1f4e66;color:#fff;padding:8px 16px;border-radius:8px;font:13px Arial;box-shadow:0 2px 8px #0003;animation:tin .25s}
+@keyframes tin{from{opacity:0;transform:translateY(-8px)}}
+.alc{border-radius:10px;padding:12px 14px;margin-bottom:12px;border:2px solid;animation:sh .5s}
+.alc.danger{background:#fdecea;border-color:#e01818}.alc.warn{background:#fff6e0;border-color:#e08a00}.alc.info{background:#e8f4fb;border-color:#2f5d78}
+.ah{display:flex;justify-content:space-between;font-size:15px;margin-bottom:6px}.ax{cursor:pointer;padding:0 6px}
+.ar{margin:3px 0;line-height:1.4}.ab{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+@keyframes sh{0%,100%{transform:none}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+.flash{animation:fl .5s 4}@keyframes fl{50%{box-shadow:0 0 0 5px #e0181899}}
+#tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+#tabs button.bad::after{content:" ●";color:#e01818}
+.tab{display:none}.tab.on{display:block}
+.tab table{border-collapse:collapse;width:100%}.tab td,.tab th{border:1px solid #ccc;padding:3px 6px;text-align:left}
+.xr{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0}.xr span{width:48px}
+.xw{color:#c22;font-weight:700}.xok{color:#1a8a3a}
+#xc{border:1px solid #999;width:100%;max-width:640px;height:auto;display:block}
+.lg{display:flex;align-items:center;gap:6px;font-size:11px;color:#555;margin:4px 0}.lg i{width:160px;height:10px;background:linear-gradient(90deg,hsl(0,80%,50%),hsl(60,80%,50%),hsl(120,80%,50%))}
+#xl{max-height:200px;overflow:auto;border:1px solid #ccc;border-radius:5px;padding:6px;line-height:1.5}
+.sen{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;padding:6px;border-radius:8px}
+.sen.alarm{animation:al .8s infinite}@keyframes al{50%{background:#ffe0e0}}
+.thm{width:26px;height:150px;border:2px solid #555;border-radius:13px;position:relative;overflow:hidden;background:#fff}
+#thf{position:absolute;bottom:0;left:0;right:0;background:#1a8a3a;transition:height .4s,background .4s}
+#sv{font-size:30px;font-weight:700}
+#low{padding:0}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.fc{border:1px solid #e6d3a8;background:#fffaf0;border-radius:8px;padding:8px}.fc b{display:block;font-size:13px}.fc small{display:block;color:#666;margin:3px 0 7px;min-height:30px;line-height:1.3}
+.lv{display:flex;gap:4px}#app .lv button{flex:1;padding:4px 0;font-size:11px;font-weight:700}
+#app .lv button.l1{border-color:#2a9d3a;color:#1a7a2a;background:#fff}#app .lv button.l2{border-color:#e08a00;color:#a35200;background:#fff}#app .lv button.l3{border-color:#e01818;color:#b00;background:#fff}
+#stp{display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px}#stp span{padding:3px 10px;border-radius:12px;background:#eef3f6;border:1px solid #cfdde6;font-size:12px;color:#777}
+#stp span.on{background:#2f5d78;color:#fff;border-color:#2f5d78}#stp span.done{background:#dff3e3;color:#1a7a2a;border-color:#9ad3a6}
+.hb{display:inline-block;padding:4px 12px;border-radius:6px;font-weight:700;margin-bottom:6px}.hb.b{background:#dff3e3;color:#1a7a2a}.hb.a{background:#fde0e0;color:#b00}
+.ba{border-collapse:collapse;margin-top:8px;background:#fff}.ba td,.ba th{border:1px solid #ccc;padding:3px 8px;font-size:12px;text-align:left}
+#help li{margin:4px 0;line-height:1.4}#help ul{margin:0;padding-left:18px}
+</style>
+<script>
+(()=>{
+const Q=s=>document.querySelector(s),QA=s=>[...document.querySelectorAll(s)];
+const hosts=Object.keys(H).filter(i=>!H[i].router),opt=hosts.map(h=>`<option>${h}</option>`).join("");
+const tms=()=>new Date().toLocaleTimeString();
+/* ================= ESTRUCTURA (todo lo existente se reubica, nada se borra) ================= */
+const hd=document.createElement("header");hd.id="hd";
+const h1=Q("h1"),hint=Q("h1+p"),tb=Q(".tb"),svgEl=Q("#s"),low=Q("#low");
+h1.textContent="Simulador de Red · Clínica Santa Ana";
+hd.innerHTML='<p>Réplica funcional de Cisco Packet Tracer · Cobertura WiFi con mapas de calor</p><div id="pill">● Simulación detenida</div>';
+hd.prepend(h1);document.body.prepend(hd);
+const app=document.createElement("main");app.id="app";hd.after(app);
+app.innerHTML=`<section class="card" id="c-ctl">
+<div class="grp"><h3>Simulación</h3><div class="row"><button class="pri" id="bi">▶ Iniciar simulación</button><button id="be" disabled>■ Terminar simulación</button><button class="dz" id="bq">↺ Reiniciar todo</button><button id="bx">✔ Quitar fallo</button><button id="bh">❓ ¿Qué hace cada botón?</button></div></div>
+<div class="grp"><h3>Herramientas del diagrama</h3><div class="row" id="g-tools"></div></div>
+<div class="grp"><h3>Pruebas de red</h3><div class="row" id="g-test"><select id="xs">${opt}</select>→<select id="xd">${opt}</select>
+<button id="bp">Enviar ping</button><button id="bd">Pedir IP (DHCP) a todos</button><button id="bt">Tráfico continuo</button><button id="bo">Hello OSPF</button>
+<button id="bs">Paso a paso</button><button id="bb" disabled>◀ Retroceder</button><button id="bf" disabled>Avanzar ▶</button></div></div>
+<div class="grp"><h3>Simular un fallo · elige el nivel: Bajo, Intermedio o Fuerte</h3><div class="fgrid" id="g-fail"></div>
+<p class="hint">Cada fallo se muestra en 4 pasos: 1) la red normal, 2) entra el fallo, 3) zoom a dónde falla, 4) el sistema lo detecta, te lo explica y te dice cómo solucionarlo.</p></div></section>
+<section class="card" id="help" style="display:none"><h3 class="ct">¿Qué hace cada botón?</h3><ul>
+<li><b>Consola:</b> haz clic en un equipo del diagrama y se abre su pantalla de comandos Cisco (prueba <i>show ip route</i> o <i>ping</i>).</li>
+<li><b>PDU simple:</b> manda un paquete de prueba. Clic en el equipo de origen y luego en el de destino: el sobre amarillo viaja; ✔ verde = llegó, ✖ rojo = no llegó.</li>
+<li><b>Cortar cable:</b> clic sobre un cable y se desconecta (✕ rojo); clic otra vez y se repara. <b>Restaurar cables</b> repara todos.</li>
+<li><b>▶ Probar toda la red:</b> revisa cables, IPs, puertas de enlace, conectividad y OSPF. Verde = bien, rojo = problema.</li>
+<li><b>Enviar ping:</b> prueba si dos equipos (los que elijas en las listas) se comunican.</li>
+<li><b>Pedir IP (DHCP):</b> cada equipo pide su dirección IP a su router.</li>
+<li><b>Tráfico continuo:</b> paquetes circulando todo el tiempo para ver la red «viva».</li>
+<li><b>Hello OSPF:</b> los routers se saludan; si un cable cae dejan de saludarse y buscan otra ruta.</li>
+<li><b>Paso a paso:</b> sigue un paquete salto por salto con Avanzar/Retroceder y explica cada capa.</li>
+<li><b>Iniciar / Terminar simulación:</b> enciende o apaga la simulación. <b>Reiniciar todo</b> vuelve al inicio; <b>Quitar fallo</b> solo repara el fallo.</li>
+<li><b>Mapas de calor:</b> muestran la señal WiFi por piso (verde = buena, rojo = mala). <b>Sensor:</b> temperatura en vivo. <b>Validación:</b> aprobado/falla de la Tabla 13.</li></ul></section>
+<section class="card" id="c-map"><h3 class="ct">Diagrama de la red</h3><div id="stp"></div></section>
+<section class="card" id="c-tabs"><div id="al"></div><div id="tabs"><button class="on" data-t="ev">📋 Eventos</button><button data-t="hm">🌡 Mapas de calor</button><button data-t="se">🌡 Sensor IoT0</button><button data-t="va">✅ Validación</button></div>
+<div class="tab on" id="t-ev"><div id="xl"></div></div>
+<div class="tab" id="t-hm"><div id="hb"></div><div class="xr">Piso <select id="hf"><option>1</option><option>2</option><option>3</option></select>
+Capa <select id="hl"><option value="r">RSSI</option><option value="s">SNR</option><option value="o">Solapamiento</option></select>
+<button id="hw">Detectar zonas débiles</button></div><canvas id="xc" width="640" height="448"></canvas>
+<div class="lg"><span>Malo</span><i></i><span>Bueno</span><span id="hn"></span></div><div id="hs"></div><div id="hc"></div><div id="ha"></div></div>
+<div class="tab" id="t-se"><div class="sen" id="sn"><div class="thm"><div id="thf"></div></div>
+<div><div id="sv"></div><div id="ss"></div><div class="xr">Mín <input id="tl" type="number" value="5" style="width:55px"> Máx <input id="th" type="number" value="25" style="width:55px"> °C</div>
+<div class="row"><button id="sk">❄ Modo enfriamiento</button><button id="sa" class="fb">🔥 Probar alarma</button></div></div>
+<canvas id="sc" width="520" height="160" style="border:1px solid #999;max-width:100%"></canvas></div></div>
+<div class="tab" id="t-va"><div class="row"><button id="vg">Recalcular</button><button id="vr">Generar reporte</button></div><div id="vs" style="margin:6px 0;font-weight:700"></div><div id="vt"></div></div></section>
+<section class="card" id="c-low"><h3 class="ct">Consola y resultados</h3></section>`;
+Q("#c-map").append(svgEl);Q("#c-low").append(low);
+["#m-sel","#m-pdu","#m-cab","#rst","#st"].forEach(s=>Q("#g-tools").append(Q(s)));
+Q("#g-test").prepend(Q("#test"));Q("#g-tools").after(hint);hint.className="hint";tb.remove();
+document.body.insertAdjacentHTML("beforeend",'<div id="tc"></div>');
+Q("#xd").selectedIndex=hosts.indexOf("RADIUS");
+/* ================= AVISOS ================= */
+const toast=t=>{const e=document.createElement("div");e.className="toast";e.textContent=t;Q("#tc").append(e);setTimeout(()=>e.remove(),3800)};
+const LG=[];const ev=(c,t)=>{LG.unshift(`${tms()} <b>[${c}]</b> ${t}`);Q("#xl").innerHTML=LG.slice(0,100).join("<br>")};
+const IC={danger:"⛔",warn:"⚠️",info:"ℹ️"};let curAl=null;
+function raise(a,auto=true){if(ctx){if(!a.ba)a.ba=baHtml();a.t="[Nivel "+LVN[ctx.lv]+"] "+a.t}curAl=a;ev("ALERTA",a.t);toast(IC[a.sev]+" "+a.t);
+ Q("#al").innerHTML=`<div class="alc ${a.sev}"><div class="ah"><b>${IC[a.sev]} ${a.t}</b><span class="ax" id="alx">✕</span></div>
+ <div class="ar"><b>Qué pasó:</b> ${a.what}</div><div class="ar"><b>Qué significa:</b> ${a.means}</div><div class="ar"><b>Qué hacer:</b> ${a.todo}</div>
+ ${a.ba||""}<div class="ab"><button class="pri" id="alv">👁 Ver el problema</button><button id="alr">Quitar fallo y restaurar</button></div></div>`;
+}
+Q("#al").addEventListener("click",e=>{const i=e.target.id;if(i=="alx")Q("#al").innerHTML="";if(i=="alv"&&curAl&&curAl.view)curAl.view();if(i=="alr")quitar()});
+const flash=el=>{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),2200)};
+const goTab=n=>{QA("#tabs [data-t]").forEach(b=>b.classList.toggle("on",b.dataset.t==n));QA("#c-tabs .tab").forEach(t=>t.classList.toggle("on",t.id=="t-"+n));if(n=="hm")heat();if(n=="va")valida();return Q("#t-"+n)};
+const showTab=n=>{goTab(n);Q("#c-tabs").scrollIntoView({behavior:"smooth",block:"start"});flash(Q("#c-tabs"))};
+const showMap=()=>{Q("#c-map").scrollIntoView({behavior:"smooth",block:"start"});flash(Q("#c-map"))};
+QA("#tabs [data-t]").forEach(b=>b.onclick=()=>goTab(b.dataset.t));
+/* ================= PRUEBAS DE RED ================= */
+const mk=(a,b)=>{const r=route(a,b);anim(r.p,r.ok);EV.unshift({ok:r.ok,s:a,d:b,n:r.p.length-1});render();return r};
+const bad=(...ids)=>{TR={bad:new Set(ids)};render()};
+Q("#bp").onclick=()=>{const a=Q("#xs").value,b=Q("#xd").value;if(a==b)return;ev("ARP",`${a} resuelve la MAC de su puerta de enlace`);
+ const r=mk(a,b);ev("ICMP",`${a} → ${b}: ${r.ok?"echo request/reply por "+r.p.join(" › "):"FALLO ("+(r.why=="cab"?"cable cortado":"sin ruta")+") tras "+r.p.join(" › ")}`)};
+Q("#bd").onclick=()=>hosts.filter(h=>H[h].v&&h!="DHCP-DNS").forEach((h,i)=>setTimeout(()=>{const r=mk(h,RIP[H[h].gw]);
+ ev("DHCP",`${h}: Discover/Offer/Request/Ack con ${H[h].gw} → ${r.ok?H[h].ip:"sin respuesta (APIPA)"}`)},i*220));
+let tt=null;const traffic=on=>{if(on&&!tt)tt=setInterval(()=>{const a=hosts[Math.random()*hosts.length|0],b=hosts[Math.random()*hosts.length|0];
+ if(a!=b){const r=mk(a,b);ev("ICMP",`${a} → ${b} ${r.ok?"ok":"falla"}`)}},1000);if(!on&&tt){clearInterval(tt);tt=null}Q("#bt").classList.toggle("on",!!tt)};
+Q("#bt").onclick=()=>traffic(!tt);
+const hello=()=>RL.forEach(l=>{if(isUp(l[0],l[1])){anim([l[0],l[1]],true);ev("OSPF",`Hello ${l[0]} ↔ ${l[1]} (${l[2]})`)}else ev("OSPF",`Sin hello en ${l[0]} ↔ ${l[1]}: enlace caído, se recalcula la ruta`)});
+Q("#bo").onclick=hello;
+Q("#test").addEventListener("click",()=>{for(let i=0;i<6;i++)setTimeout(()=>{const a=hosts[Math.random()*hosts.length|0],b=hosts[Math.random()*hosts.length|0];if(a!=b)mk(a,b)},i*400)});
+let sp=null,si=0,sm=null;
+function mark(){if(!sm){sm=document.createElementNS(NS,"circle");sm.setAttribute("r",8);sm.setAttribute("fill","#f5c542");sm.setAttribute("stroke","#333");Q("#pk").append(sm)}
+ const p=pos[sp.p[si]];sm.setAttribute("cx",p[0]);sm.setAttribute("cy",p[1])}
+const stepTxt=(n,i)=>{const p=sp.p;return i==0?`ARP/ICMP: ${n} genera el echo request`:isR(n)?`L3/OSPF: ${n} enruta hacia ${p[i+1]||"destino"}`:TY[n]=="sw"?`L2: ${n} conmuta la trama (VLAN ${H[p[0]].v})`:TY[n]=="ap"||TY[n]=="ap0"?`L2 WiFi: ${n} retransmite`:`ICMP: llega a ${n}`};
+Q("#bs").onclick=()=>{const a=Q("#xs").value,b=Q("#xd").value;if(a==b)return;const r=route(a,b);sp=r;si=0;Q("#bb").disabled=Q("#bf").disabled=false;mark();ev("PASO",`${a} → ${b}${r.ok?"":" (la ruta falla)"}`);ev("PASO",stepTxt(a,0));goTab("ev")};
+Q("#bf").onclick=()=>{if(!sp||si>=sp.p.length-1)return;si++;mark();ev("PASO",stepTxt(sp.p[si],si))};
+Q("#bb").onclick=()=>{if(!sp||si<=0)return;si--;LG.shift();mark();Q("#xl").innerHTML=LG.slice(0,100).join("<br>")};
+/* ================= MAPAS DE CALOR ================= */
+const AP=`1|P1-01|10|12|36;1|P1-02|32|22|36;1|P1-03|12|26|40;1|P1-04|20|10|44;1|P1-05|2|12|48;1|P1-06|4|26|52;1|P1-07|24|24|48;1|P1-08|10|2|40;1|P1-09|36|24|40;
+2|P2-01|12|18|56;2|P2-02|30|12|40;2|P2-03|32|24|44;2|P2-04|10|6|52;2|P2-05|2|18|40;2|P2-06|22|8|36;2|P2-07|38|12|48;
+3|P3-01|10|14|44;3|P3-02|32|16|36;3|P3-03|22|6|48;3|P3-04|34|6|44;3|P3-05|18|26|40;3|P3-06|2|16|36;3|P3-07|6|4|56;3|P3-08|16|4|60`.split(";").map(s=>{const a=s.trim().split("|");return{f:+a[0],id:a[1],x:+a[2],y:+a[3],ch:+a[4],p:12,on:true}});
+const SNAP=AP.map(a=>JSON.stringify(a));
+// ZONAS DE EJEMPLO (el informe no da coordenadas): editar aquí
+const ZN={1:[["Rayos X",30,5],["Tomografía",38,14],["Sala de shock",6,22]],2:[["Tópico",24,26],["Rayos X",6,10]],3:[["Quirófano 1",6,22],["Quirófano 2",26,24],["Recuperación",36,26]]};
+const CW=8,NX=80,NY=56,REP={1:100,2:98,3:97};
+const rs=(a,x,y)=>{const d=Math.max(1,Math.hypot(x-a.x,y-a.y,3));let w=0;[10,20,30].forEach(v=>{if((a.x-v)*(x-v)<0)w+=3});if((a.y-14)*(y-14)<0)w+=3;return a.p+4-47-33*Math.log10(d)-w};
+function calc(f){const L=AP.filter(a=>a.f==f&&a.on),g=[];
+ for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){const x=(i+.5)/2,y=(j+.5)/2;let b=-200,ba=null,n=0,v=[];
+  L.forEach(a=>{const r=rs(a,x,y);v.push([a,r]);if(r>b){b=r;ba=a}if(r>=-75)n++});
+  let mw=Math.pow(10,-9.5);v.forEach(([a,r])=>{if(a!=ba&&ba&&a.ch==ba.ch&&Math.hypot(a.x-ba.x,a.y-ba.y)<24)mw+=Math.pow(10,r/10)});const nz=10*Math.log10(mw);g.push({r:b,n:nz,s:b-nz,o:n})}
+ return g}
+const pct=(g,fn)=>Math.round(1000*g.filter(fn).length/g.length)/10;
+const col=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return`hsl(${t*120},80%,50%)`};
+const stats=f=>{const g=calc(f);return{g,r:pct(g,c=>c.r>=-67),s:pct(g,c=>c.s>=25),n:pct(g,c=>c.n<=-92),o:pct(g,c=>c.o>=2)}};
+const zoneOf=a=>(ZN[a.f]||[]).find(z=>Math.hypot(a.x-z[1],a.y-z[2])<=3);
+const cochan=f=>{const A=AP.filter(a=>a.f==f&&a.on),o=[];A.forEach((a,i)=>A.slice(i+1).forEach(b=>{const d=Math.hypot(a.x-b.x,a.y-b.y);if(a.ch==b.ch&&d<24)o.push(`${a.id} y ${b.id} (canal ${a.ch}, ${d.toFixed(1)} m)`)}));return o};
+function weakInfo(f,g){let sx=0,sy=0,n=0,x0=1e9,y0=1e9,x1=-1,y1=-1;g.forEach((q,i)=>{if(q.r<-67){const x=i%NX/2,y=((i/NX)|0)/2;sx+=x;sy+=y;n++;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}});
+ if(!n)return null;sx/=n;sy/=n;const a=AP.filter(a=>a.f==f&&a.on).sort((u,v)=>Math.hypot(u.x-sx,u.y-sy)-Math.hypot(v.x-sx,v.y-sy))[0];return{n,pct:100*n/g.length,sx,sy,x0,y0,x1,y1,a}}
+let weak=false,blink=false;
+function heat(keep){const f=+Q("#hf").value,ly=Q("#hl").value,c=Q("#xc").getContext("2d"),st=stats(f),g=st.g;c.clearRect(0,0,640,448);
+ g.forEach((q,i)=>{c.fillStyle=ly=="r"?col(q.r,-90,-45):ly=="s"?col(q.s,0,50):(q.o>=2?"hsl(120,70%,55%)":q.o==1?"hsl(45,90%,60%)":"hsl(0,80%,55%)");c.fillRect(i%NX*CW,((i/NX)|0)*CW,CW,CW)});
+ Q("#hn").textContent=ly=="r"?"  RSSI de -90 a -45 dBm (meta ≥ -67)":ly=="s"?"  SNR de 0 a 50 dB (meta ≥ 25)":"  Verde ≥ 2 APs · amarillo 1 · rojo 0";
+ c.strokeStyle="#0006";c.lineWidth=1;c.setLineDash([]);[10,20,30].forEach(v=>{c.beginPath();c.moveTo(v*16,0);c.lineTo(v*16,448);c.stroke()});
+ c.font="11px Arial";(ZN[f]||[]).forEach(z=>{c.beginPath();c.arc(z[1]*16,z[2]*16,48,0,7);c.strokeStyle="#a0f";c.lineWidth=2;c.setLineDash([5,4]);c.stroke();c.setLineDash([]);c.fillStyle="#a0f";c.fillText(z[0],z[1]*16-20,z[2]*16-52)});
+ const wi=weakInfo(f,g);let wz="";
+ if(weak){if(wi){g.forEach((q,i)=>{if(q.r<-67){c.fillStyle="#0008";c.fillRect(i%NX*CW+2,((i/NX)|0)*CW+2,4,4)}});
+  c.strokeStyle="#e01818";c.lineWidth=2;c.setLineDash([6,4]);c.strokeRect(wi.x0*16,wi.y0*16,(wi.x1-wi.x0)*16+8,(wi.y1-wi.y0)*16+8);c.setLineDash([]);
+  c.fillStyle="#e01818";c.fillText("ZONA DÉBIL",wi.x0*16+3,wi.y0*16-3);
+  if(wi.a){c.beginPath();c.moveTo(wi.a.x*16,wi.a.y*16);c.lineTo(wi.sx*16,wi.sy*16);c.strokeStyle="#000";c.lineWidth=2;c.stroke();c.fillStyle="#000";c.fillText("★ mover aquí",wi.sx*16+6,wi.sy*16)}
+  wz=`<p class="xw">${wi.n} celdas (${wi.pct.toFixed(1)} %) bajo -67 dBm.${wi.a?` Sugerencia: acercar ${wi.a.id} hacia (${wi.sx.toFixed(0)} m, ${wi.sy.toFixed(0)} m).`:" No hay APs encendidos en este piso."}</p>`}else wz='<p class="xok">Sin zonas débiles.</p>'}
+ const co=cochan(f),A=AP.filter(a=>a.f==f),cid=new Set(co.join(" ").match(/P\d-\d\d/g)||[]);
+ A.forEach(a=>{const z=zoneOf(a);a.bad=!!z;a.zn=z&&z[0];const pr=a.bad||cid.has(a.id);
+  if(pr&&blink){c.beginPath();c.arc(a.x*16,a.y*16,14,0,7);c.strokeStyle="#e01818";c.lineWidth=3;c.stroke()}
+  c.beginPath();c.arc(a.x*16,a.y*16,7,0,7);c.fillStyle=!a.on?"#888":a.bad?"#e01818":"#fff";c.fill();c.strokeStyle="#000";c.lineWidth=1.5;c.stroke();c.fillStyle="#000";c.fillText(a.id+(a.on?"":" (OFF)"),a.x*16+9,a.y*16+3)});
+ Q("#hs").innerHTML=`<table><tr><th>RSSI ≥ -67</th><th>Informe</th><th>SNR ≥ 25</th><th>Ruido ≤ -92</th><th>Solape ≥ 2 APs (-75)</th></tr><tr><td><b class="${st.r>=95?"xok":"xw"}">${st.r} %</b></td><td>${REP[f]} %</td><td>${st.s} %</td><td>${st.n} %</td><td>${st.o} %</td></tr></table>`+wz;
+ Q("#hc").innerHTML=(co.length?`<p class="xw">⚠ Interferencia cocanal: ${co.join("; ")}</p>`:"")+A.filter(a=>a.bad).map(a=>`<p class="xw">⚠ ${a.id} está dentro de la zona de restricción «${a.zn}»</p>`).join("");
+ if(!keep)Q("#ha").innerHTML=A.map(a=>{const i=AP.indexOf(a);return`<div class="xr"><span>${a.id}</span><input type="range" min="0" max="20" value="${a.p}" data-i="${i}" data-k="p"><b>${a.p} dBm</b>
+  <select data-i="${i}" data-k="ch">${[36,40,44,48,52,56,60].map(x=>`<option${x==a.ch?" selected":""}>${x}</option>`).join("")}</select><label><input type="checkbox" data-i="${i}" data-k="on"${a.on?" checked":""}> ON</label></div>`}).join("")}
+let dt=0;
+Q("#ha").addEventListener("input",e=>{const t=e.target,a=AP[t.dataset.i];if(!a)return;a[t.dataset.k]=t.dataset.k=="on"?t.checked:t.dataset.k=="ch"?+t.value:+t.value;if(t.dataset.k=="p")t.nextElementSibling.textContent=t.value+" dBm";heat(true);clearTimeout(dt);dt=setTimeout(()=>scan(false),500)});
+Q("#hf").onchange=Q("#hl").onchange=()=>heat();Q("#hw").onclick=()=>{weak=!weak;Q("#hw").classList.toggle("on",weak);heat(true)};
+setInterval(()=>{if(Q("#t-hm").classList.contains("on")&&Q("#tabs [data-t=hm]").classList.contains("bad")){blink=!blink;heat(true)}},700);
+/* ----- detección automática de problemas ----- */
+let lastSig="";const BASE=[0,1,2,3].map(f=>f?stats(f).r:0);
+function probs(){const P=[];[1,2,3].forEach(f=>{const st=stats(f),A=AP.filter(a=>a.f==f);
+ if(st.r<Math.min(95,BASE[f]-1)){const off=A.filter(a=>!a.on||a.p<8).map(a=>a.id);P.push({c:"cov",f,t:`Piso ${f}: solo ${st.r} % de la superficie tiene señal ≥ -67 dBm (informe: ${REP[f]} %)`+(off.length?`. APs apagados o con poca potencia: ${off.join(", ")}`:"")})}
+ cochan(f).forEach(t=>P.push({c:"co",f,t:`Piso ${f}: interferencia cocanal entre ${t}`}));
+ A.forEach(a=>{const z=zoneOf(a);if(a.on&&z)P.push({c:"zn",f,t:`${a.id} está dentro de la zona «${z[0]}» (piso ${f})`})})});return P}
+function showHeat(f,w){Q("#hf").value=f;Q("#hl").value="r";weak=!!w;Q("#hw").classList.toggle("on",weak);goTab("hm");showTab("hm",Q("#xc"))}
+function scan(force,pre){const P=probs(),sig=P.map(p=>p.t).join("|");Q("#tabs [data-t=hm]").classList.toggle("bad",P.length>0);
+ if(!force&&sig==lastSig)return;const had=lastSig!=="";lastSig=sig;
+ if(!P.length){if(force&&ctx)raise({sev:"info",t:"Cambio leve: todavía dentro de lo aceptable",what:(pre?pre+" ":"")+"La cobertura casi no cambió.",means:"El mapa cambia poco; no hay una zona débil importante.",todo:"No requiere acción, pero conviene vigilar si se suman más cambios.",view:()=>showHeat(Q("#hf").value,false)},false);else if(had)toast("✔ Cobertura WiFi restablecida");return}
+ const C=new Set(P.map(p=>p.c)),f=P[0].f,wi=C.has("cov")?weakInfo(f,stats(f).g):null;
+ raise({sev:C.has("cov")||C.has("zn")?"danger":"warn",t:C.has("cov")?"Cobertura WiFi insuficiente":C.has("co")?"Interferencia entre puntos de acceso":"Punto de acceso en zona restringida",
+  what:(pre?pre+" ":"")+P.map(p=>p.t).join(". ")+".",
+  means:[C.has("cov")&&"Hay zonas con WiFi lento o sin conexión; los equipos médicos y el personal pueden perder enlace.",C.has("co")&&"Dos APs cercanos en el mismo canal se estorban: sube el ruido y baja la velocidad.",C.has("zn")&&"El AP puede interferir con el equipo médico (o el equipo con el AP)."].filter(Boolean).join(" "),
+  todo:[C.has("cov")&&(wi&&wi.a?`Mueve ${wi.a.id} hacia (${wi.sx.toFixed(0)} m, ${wi.sy.toFixed(0)} m) o vuelve a encender/subir la potencia de los APs afectados.`:"Enciende los APs del piso."),C.has("co")&&"Cambia uno de los APs a otro canal (36, 40, 44, 48, 52, 56, 60).",C.has("zn")&&"Mueve el AP fuera del radio de 3 m de la zona."].filter(Boolean).join(" "),
+  view:()=>showHeat(f,C.has("cov"))},!Q("#t-hm").classList.contains("on"))}
+/* ================= SENSOR IoT0 ================= */
+let T=13.29,his=[T],cool=0,salm=false,soff=false,tk=0,RISE=.9,PK=4;
+function stick(){const r=route("IoT0","DHCP-DNS"),on=r.ok;
+ if(on){if(cool==1){T+=RISE;if(T>=+Q("#th").value+PK)cool=2}else if(cool==2){T-=.7;if(T<=13.3){cool=0;T=13.3}}else T+=(13.3-T)*.05+(Math.random()-.5)*.15;
+  his.push(T);his=his.slice(-60);tk++;if((running||Q("#t-se").classList.contains("on"))&&tk%2==0)anim(r.p,true)}
+ const hi=+Q("#th").value,lo=+Q("#tl").value,al=on&&(T>hi||T<lo);
+ Q("#sv").textContent=on?T.toFixed(2)+" °C":"— °C";Q("#sv").style.color=!on?"#888":al?"#e01818":"#1a8a3a";
+ Q("#ss").textContent=!on?"SIN CONEXIÓN (enlace del AP o del switch caído)":al?"⚠ ALARMA: fuera de umbral":cool==1?"Temperatura subiendo (simulación)":cool==2?"Enfriamiento activo, bajando":"Normal";
+ Q("#thf").style.height=Math.max(2,Math.min(100,T/40*100))+"%";Q("#thf").style.background=al?"#e01818":"#1a8a3a";
+ const c=Q("#sc").getContext("2d");c.clearRect(0,0,520,160);c.strokeStyle="#e01818";c.setLineDash([5,4]);[hi,lo].forEach(v=>{const y=155-v*3.6;c.beginPath();c.moveTo(0,y);c.lineTo(520,y);c.stroke()});c.setLineDash([]);
+ c.strokeStyle=on?"#2f5d78":"#bbb";c.lineWidth=2;c.beginPath();his.forEach((v,i)=>{const x=i*520/59,y=155-v*3.6;i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
+ Q("#sn").classList.toggle("alarm",al||!on);Q("#tabs [data-t=se]").classList.toggle("bad",al||!on);
+ const vs=()=>showTab("se",Q("#sn"));
+ if(al&&!salm)raise({sev:"danger",t:"Temperatura fuera de rango",what:`El sensor IoT0 marca ${T.toFixed(1)} °C y el umbral es ${lo}–${hi} °C.`,means:"Si es una nevera o sala de equipos, el contenido puede dañarse.",todo:"Activa el enfriamiento o revisa el equipo. Cuando baje al rango normal la alarma se apaga sola.",view:vs});
+ if(!al&&salm&&on)toast("✔ Temperatura de nuevo en rango");salm=al;
+ if(!on&&!soff)raise({sev:"danger",t:"Sensor sin conexión",what:"IoT0 no logra enviar sus lecturas: se cortó el enlace del AP o del switch del Primer piso.",means:"Nadie recibe la temperatura: estás a ciegas hasta que vuelva el enlace.",todo:"Revisa el cable F1-Access Point ↔ F1-Switch (usa «Restaurar cables»).",view:vs});
+ if(on&&soff)toast("✔ Sensor de nuevo en línea");soff=!on}
+setInterval(stick,1000);
+Q("#sk").onclick=()=>{cool=1;ev("IoT","Modo enfriamiento: sube la temperatura, se activa el enfriamiento y baja")};
+Q("#sa").onclick=()=>playFault(FAULTS[7],1);
+Q("#s").addEventListener("click",e=>{const g=e.target.closest("[data-id]");if(g&&g.dataset.id=="IoT0"&&mode=="sel"){e.stopImmediatePropagation();showTab("se",Q("#sn"))}},true);
+/* ================= VALIDACIÓN ================= */
+let VR_=[];
+function valida(){const R=[],S=[1,2,3].map(f=>stats(f)),all=(k2,t)=>S.every(s=>s[k2]>=t);
+ R.push(["RSSI ≥ -67 dBm en ≥ 95 % de puntos (pisos 1/2/3: "+S.map(s=>s.r+"%").join(" / ")+")",all("r",95)]);
+ R.push(["SNR ≥ 25 dB en ≥ 95 % ("+S.map(s=>s.s+"%").join(" / ")+")",all("s",95)]);
+ R.push(["Ruido ≤ -92 dBm en ≥ 95 % ("+S.map(s=>s.n+"%").join(" / ")+")",all("n",95)]);
+ R.push(["Solapamiento ≥ 2 APs a -75 dBm en ≥ 80 % ("+S.map(s=>s.o+"%").join(" / ")+")",all("o",80)]);
+ const inn=hosts.filter(h=>h!="Smartphone0"),leak=inn.filter(h=>route("Smartphone0",h).ok);
+ R.push(["Segmentación: invitados sin acceso a red interna"+(leak.length?" (alcanzan "+leak.length+" equipos: el modelo aún no tiene ACL ni VLAN 110)":""),!leak.length]);
+ let t=0,o=0;hosts.forEach(a=>hosts.forEach(b=>{if(a!=b){t++;if(route(a,b).ok)o++}}));R.push([`Conectividad ${o}/${t} pares`,o==t]);
+ VR_=R;const n=R.filter(r=>r[1]).length;Q("#vs").innerHTML=`<span class="${n==R.length?"xok":"xw"}">${n} de ${R.length} criterios aprobados</span>`;
+ Q("#vt").innerHTML="<table>"+R.map(r=>`<tr><td>${r[0]}</td><td class="${r[1]?"xok":"xw"}">${r[1]?"✔ Aprobado":"✖ Falla"}</td></tr>`).join("")+"</table>"}
+Q("#vg").onclick=valida;
+Q("#vr").onclick=()=>{valida();const tx="Reporte de validación · Clínica Santa Ana · "+new Date().toLocaleString()+"\n\n"+VR_.map(r=>(r[1]?"[OK]   ":"[FALLA] ")+r[0]).join("\n")+"\n\nEventos:\n"+LG.map(x=>x.replace(/<[^>]+>/g,"")).join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([tx],{type:"text/plain"}));a.download="reporte_validacion.txt";a.click()};
+/* ================= SIMULACIÓN, FALLOS Y REINICIO ================= */
+let running=false,hl=0,busy=false,tok=0,ctx=null;
+const LVN=["Bajo","Intermedio","Fuerte"];
+const pill=()=>{Q("#pill").textContent=running?"● Simulación en curso":"● Simulación detenida";Q("#pill").classList.toggle("on",running);Q("#bi").disabled=running;Q("#be").disabled=!running};
+function startSim(quiet,noTr){if(running)return;running=true;pill();if(!noTr)traffic(true);hl=setInterval(hello,8000);ev("SIM","Simulación iniciada");toast(quiet?"▶ Simulación iniciada automáticamente":"▶ Simulación iniciada: la red funciona con tráfico en vivo")}
+function stopSim(){running=false;traffic(false);clearInterval(hl);pill()}
+/* --- zoom y marcas sobre el diagrama (solo temporales, no cambian el dibujo) --- */
+const FULL=[0,0,1110,790];let vb=FULL.slice();
+const setVB=v=>{vb=v;svgEl.setAttribute("viewBox",v.map(x=>x.toFixed(1)).join(" "))};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const tween=(to,ms,my)=>new Promise(res=>{const from=vb.slice(),t0=performance.now();const f=now=>{if(my!=tok)return res();const q=Math.min(1,(now-t0)/ms),e=q<.5?2*q*q:1-Math.pow(-2*q+2,2)/2;setVB(from.map((a,j)=>a+(to[j]-a)*e));q<1?requestAnimationFrame(f):res()};requestAnimationFrame(f)});
+function flag(p,txt){let g=Q("#fz");if(!g){g=document.createElementNS(NS,"g");g.id="fz";svgEl.append(g)}
+ const w=txt.length*7.4+22,bx=Math.max(vb[0]+6,Math.min(vb[0]+vb[2]-w-6,p.x-w/2)),by=Math.max(vb[1]+6,p.y-72);
+ g.innerHTML=`<circle cx="${p.x}" cy="${p.y}" r="26" fill="#e0181822" stroke="#e01818" stroke-width="4"><animate attributeName="r" values="22;40;22" dur="1s" repeatCount="indefinite"/></circle><rect x="${bx}" y="${by}" width="${w}" height="26" rx="6" fill="#fff" stroke="#e01818" stroke-width="2"/><text x="${bx+11}" y="${by+18}" font-size="13" font-weight="700" fill="#b00">${txt}</text>`}
+const unflag=()=>{const g=Q("#fz");if(g)g.innerHTML=""};
+async function tour(pts,my){for(let j=0;j<pts.length&&my==tok;j++){const p=pts[j],bw=520,bh=370,bx=Math.max(0,Math.min(1110-bw,p.x-bw/2)),by=Math.max(0,Math.min(790-bh,p.y-bh/2));
+ steps(3);await tween([bx,by,bw,bh],700,my);if(my!=tok)return;flag(p,(j==0?"Origen: ":"Afectado: ")+p.t);ev("PASO 3",(j==0?"Origen del fallo: ":"También afectado: ")+p.t);await wait(2500);unflag()}
+ if(my==tok)await tween(FULL,700,my)}
+function steps(n){const e=Q("#stp");if(!n){e.style.display="none";return}e.style.display="flex";e.innerHTML=["1 · Red normal","2 · Entra el fallo","3 · Dónde falla","4 · Detección y solución"].map((t,j)=>`<span class="${j+1<n?"done":j+1==n?"on":""}">${j+1<n?"✔ ":""}${t}</span>`).join("")}
+/* --- antes / ahora --- */
+function metrics(){let o=0,t=0;const lost=new Set();hosts.forEach(a=>hosts.forEach(b=>{if(a!=b){t++;if(route(a,b).ok)o++;else lost.add(a)}}));return{o,t,lost:lost.size,sen:route("IoT0","DHCP-DNS").ok,cov:[1,2,3].map(f=>stats(f).r)}}
+function baHtml(){if(!ctx)return"";const b=ctx.before,a=metrics(),R=[["Caminos entre equipos que funcionan",`${b.o} de ${b.t}`,`${a.o} de ${a.t}`,a.o<b.o],["Equipos que perdieron comunicación",b.lost,a.lost,a.lost>b.lost],["Sensor IoT0",b.sen?"En línea":"Sin conexión",a.sen?"En línea":"Sin conexión",!a.sen&&b.sen]];
+ [0,1,2].forEach(j=>{if(Math.abs(a.cov[j]-b.cov[j])>.05)R.push([`Cobertura WiFi piso ${j+1} (RSSI ≥ -67 dBm)`,b.cov[j]+" %",a.cov[j]+" %",a.cov[j]<b.cov[j]])});
+ if(ctx.kind=="temp")R.push(["Temperatura del sensor","13.3 °C",T.toFixed(1)+" °C",T>+Q("#th").value]);
+ return`<table class="ba"><tr><th>Qué se mide</th><th>Antes (normal)</th><th>Ahora (con fallo)</th></tr>`+R.map(r=>`<tr><td>${r[0]}</td><td class="xok">${r[1]}</td><td class="${r[3]?"xw":"xok"}">${r[2]}</td></tr>`).join("")+"</table>"}
+/* --- reinicio --- */
+function resetAll(full){tok++;busy=false;setVB(FULL);unflag();steps(0);ctx=null;RISE=.9;PK=4;Q("#hb").innerHTML="";
+ down.clear();TR={};EV.length=0;arp.clear();
+ AP.forEach((a,j)=>Object.assign(a,JSON.parse(SNAP[j])));weak=false;Q("#hw").classList.remove("on");lastSig="";
+ T=13.29;his=[T];cool=0;salm=soff=false;Q("#tl").value=5;Q("#th").value=25;
+ sp=null;si=0;if(sm){sm.remove();sm=null}Q("#bb").disabled=Q("#bf").disabled=true;Q("#al").innerHTML="";curAl=null;
+ mode="sel";src=null;["sel","pdu","cab"].forEach(x=>Q("#m-"+x).classList.toggle("on",x=="sel"));
+ if(full){stopSim();LG.length=0;Q("#xl").innerHTML="";for(const x in HN)delete HN[x];for(const x in TS)delete TS[x];Q("#term").style.display="none";Q("#rep").style.display="none";Q("#rep").innerHTML=""}
+ render();heat();lastSig=probs().map(p=>p.t).join("|");Q("#tabs [data-t=hm]").classList.toggle("bad",lastSig!=="");Q("#tabs [data-t=se]").classList.remove("bad")}
+function quitar(){resetAll(false);ev("SIM","Fallo quitado, todo restaurado");toast("✔ Fallo quitado: red, APs y sensor restaurados");goTab("ev")}
+Q("#bi").onclick=()=>startSim(false);
+Q("#be").onclick=()=>{stopSim();resetAll(false);ev("SIM","Simulación terminada");toast("■ Simulación terminada: red y mapas restaurados")};
+Q("#bq").onclick=()=>{resetAll(true);toast("↺ Todo reiniciado a la configuración inicial")};
+Q("#bx").onclick=quitar;Q("#bh").onclick=()=>{const h=Q("#help");h.style.display=h.style.display=="none"?"block":"none"};
+/* --- definición de los fallos --- */
+const P1=(id,t)=>({x:pos[id][0],y:pos[id][1],t}),PM=(a,b,t)=>({x:(pos[a][0]+pos[b][0])/2,y:(pos[a][1]+pos[b][1])/2,t});
+const cutL=(...ls)=>()=>ls.forEach(l=>down.add(k(l[0],l[1])));
+const C32=["F3-Router","F2-Router"],C31=["F3-Router","F1-Router"],C21=["F2-Router","F1-Router"],AP1=P1("F1-Access Point","Piso 1: cambian los APs (mira el mapa de calor)");
+const F2H=hosts.filter(h=>H[h].up.includes("F2-Switch")),F1W=["IoT0","F1-Access Point","F1-Laptop1","F1-Tablet1"];
+const setAP=(ids,fn)=>()=>ids.forEach(i=>fn(AP.find(a=>a.id==i)));
+const INV=n=>["F1-PC1","F3-PC1","F2-PC1","DHCP-DNS","RADIUS","WEB-DNS"].slice(0,n).map(h=>["Smartphone0",h]);
+const FAULTS=[
+{i:"📡",n:"Cable entre pisos cortado",d:"Corta los cables que unen los routers de cada piso.",kind:"net",lv:[
+ {d:"1 cable cortado (Piso 3 ↔ Piso 2)",a:cutL(C32),pts:[PM(...C32,"Cable Piso 3 ↔ Piso 2 cortado")],test:[["F3-PC1","F2-PC1"],["F2-PC1","F3-PC1"]],sev:"warn",w:"Se cortó el cable entre el Piso 3 y el Piso 2.",m:"Hay ruta alterna: OSPF manda los paquetes por el Piso 1. Todo sigue funcionando, pero ya no hay respaldo.",s:"Repara el cable (botón «Restaurar cables» o «Quitar fallo»)."},
+ {d:"2 cables cortados: el Piso 2 queda aislado",a:cutL(C32,C21),pts:[PM(...C32,"Cable Piso 3 ↔ Piso 2 cortado"),PM(...C21,"Cable Piso 2 ↔ Piso 1 cortado"),P1("F2-Router","Piso 2 aislado")],test:[["F2-PC1","F3-PC1"],["F2-PC2","F1-PC1"]],sev:"danger",w:"Se cortaron los 2 cables que salen del Piso 2.",m:"El Piso 2 (Ventas, RR. HH., Finanzas) ya no se comunica con los otros pisos.",s:"Repara al menos uno de los dos cables para recuperar la ruta."},
+ {d:"los 3 cables cortados: pisos incomunicados",a:cutL(C32,C31,C21),pts:[PM(...C32,"Cable Piso 3 ↔ Piso 2 cortado"),PM(...C31,"Cable Piso 3 ↔ Piso 1 cortado"),PM(...C21,"Cable Piso 2 ↔ Piso 1 cortado")],test:[["F3-PC1","F1-PC1"],["F2-PC1","F3-PC1"],["F2-PC2","F1-PC1"]],sev:"danger",w:"Se cortaron los 3 enlaces entre pisos.",m:"Cada piso queda solo: no hay comunicación entre pisos ni acceso a la DMZ desde los pisos 2 y 3.",s:"Restaura los cables; prioriza el del Piso 1, que da salida a la DMZ."}]},
+{i:"🏥",n:"Servidores (DMZ) caídos",d:"Quita servidores o corta el acceso al firewall.",kind:"net",lv:[
+ {d:"1 servidor desconectado (WEB-DNS)",a:cutL(["DMZ-Switch","WEB-DNS"]),bad:["WEB-DNS"],pts:[PM("DMZ-Switch","WEB-DNS","WEB-DNS desconectado")],test:[["F2-PC1","WEB-DNS"],["F2-PC1","RADIUS"]],sev:"warn",w:"El servidor WEB-DNS perdió su cable.",m:"La web y los nombres internos fallan; RADIUS sigue activo y el WiFi del personal funciona.",s:"Reconecta WEB-DNS al DMZ-Switch."},
+ {d:"2 servidores desconectados",a:cutL(["DMZ-Switch","WEB-DNS"],["DMZ-Switch","RADIUS"]),bad:["WEB-DNS","RADIUS"],pts:[PM("DMZ-Switch","RADIUS","RADIUS desconectado"),PM("DMZ-Switch","WEB-DNS","WEB-DNS desconectado")],test:[["F3-PC1","RADIUS"],["F2-PC1","WEB-DNS"]],sev:"danger",w:"RADIUS y WEB-DNS perdieron su cable.",m:"Sin RADIUS nadie del personal puede autenticarse en el WiFi 802.1X; sin WEB-DNS no hay web interna.",s:"Reconecta ambos servidores al DMZ-Switch."},
+ {d:"DMZ completa aislada (cable al firewall)",a:cutL(["F1-Router","FW"]),bad:["FW","DMZ-Switch","RADIUS","WEB-DNS","F1-Router"],pts:[PM("F1-Router","FW","Enlace al firewall cortado"),P1("DMZ-Switch","DMZ aislada")],test:[["F3-PC1","RADIUS"],["F2-PC1","WEB-DNS"]],sev:"danger",w:"Se cortó el cable F1-Router ↔ FW.",m:"Toda la DMZ queda aislada: sin autenticación WiFi ni web interna para toda la clínica.",s:"Restaura el enlace F1-Router ↔ FW."}]},
+{i:"🔌",n:"Switch del Piso 2 con fallas",d:"Corta cables en el switch del Segundo piso.",kind:"net",lv:[
+ {d:"1 PC sin cable",a:cutL(["F2-Switch","F2-PC1"]),bad:["F2-PC1"],pts:[PM("F2-Switch","F2-PC1","Cable de F2-PC1 cortado")],test:[["F2-PC1","F2-PC2"]],sev:"warn",w:"F2-PC1 perdió su cable.",m:"Solo ese PC se queda sin red; el resto del piso funciona.",s:"Revisa el cable y el puerto de F2-PC1."},
+ {d:"WiFi del Piso 2 caído",a:cutL(["F2-Switch","F2-Access Point"]),bad:["F2-Access Point","F2-Smartphone1","F2-Smartphone2","F2-Laptop1"],pts:[PM("F2-Switch","F2-Access Point","Cable del AP del Piso 2 cortado"),P1("F2-Laptop1","Laptop y celulares sin WiFi")],test:[["F2-Laptop1","F2-PC1"]],sev:"warn",w:"El AP del Piso 2 perdió su cable al switch.",m:"Celulares y laptop del Piso 2 pierden la red; los PC con cable siguen bien.",s:"Revisa el cable F2-Switch ↔ F2-Access Point."},
+ {d:"Switch completo sin conexión al router",a:cutL(["F2-Router","F2-Switch"]),bad:["F2-Switch","F2-Access Point",...F2H],pts:[PM("F2-Router","F2-Switch","Switch del Piso 2 sin conexión al router"),P1("F2-PC2","Todo el Piso 2 sin red")],test:[["F2-PC1","F3-PC1"],["F2-PC2","F1-PC1"]],sev:"danger",w:"El switch del Piso 2 quedó desconectado de su router.",m:`${F2H.length} equipos del Segundo piso pierden toda la red.`,s:"Revisa cable y puerto F2-Router ↔ F2-Switch. Los equipos con círculo rojo son los afectados."}]},
+{i:"📶",n:"APs del Piso 1 apagados",d:"Apaga puntos de acceso y baja la cobertura WiFi.",kind:"heat",f:1,lv:[
+ {d:"Se apaga 1 AP (P1-07)",a:setAP(["P1-07"],a=>a.on=false),pts:[AP1]},{d:"Se apagan 2 APs (P1-07 y P1-09)",a:setAP(["P1-07","P1-09"],a=>a.on=false),pts:[AP1]},{d:"Se apagan 4 APs (P1-07, P1-09, P1-02, P1-04)",a:setAP(["P1-07","P1-09","P1-02","P1-04"],a=>a.on=false),pts:[AP1]}]},
+{i:"📻",n:"Interferencia cocanal",d:"Pone APs cercanos en el mismo canal 36.",kind:"heat",f:1,lv:[
+ {d:"P1-07 pasa al canal 36",a:setAP(["P1-07"],a=>a.ch=36),pts:[AP1]},{d:"P1-07 y P1-04 pasan al canal 36",a:setAP(["P1-07","P1-04"],a=>a.ch=36),pts:[AP1]},{d:"4 APs pasan al canal 36",a:setAP(["P1-07","P1-04","P1-08","P1-03"],a=>a.ch=36),pts:[AP1]}]},
+{i:"☢",n:"AP en zona de equipo médico",d:"Mueve APs dentro del radio de 3 m de rayos X, tomografía, etc.",kind:"heat",f:1,lv:[
+ {d:"P1-04 en el borde de la zona de rayos X",a:setAP(["P1-04"],a=>{a.x=30;a.y=7.5}),pts:[AP1]},{d:"P1-04 en el centro de la zona de rayos X",a:setAP(["P1-04"],a=>{a.x=30;a.y=5}),pts:[AP1]},{d:"3 APs dentro de zonas médicas",a:()=>{const g=(i,x,y)=>{const a=AP.find(a=>a.id==i);a.x=x;a.y=y};g("P1-04",30,5);g("P1-09",38,14);g("P1-03",6,22)},pts:[AP1]}]},
+{i:"🔋",n:"Potencia muy baja (Piso 2)",d:"Baja la potencia de los APs del Segundo piso.",kind:"heat",f:2,lv:[
+ {d:"Potencia a 8 dBm",a:()=>AP.filter(a=>a.f==2).forEach(a=>a.p=8),pts:[P1("F2-Access Point","Piso 2: baja la potencia de los APs")]},{d:"Potencia a 4 dBm",a:()=>AP.filter(a=>a.f==2).forEach(a=>a.p=4),pts:[P1("F2-Access Point","Piso 2: baja la potencia de los APs")]},{d:"Potencia a 0 dBm",a:()=>AP.filter(a=>a.f==2).forEach(a=>a.p=0),pts:[P1("F2-Access Point","Piso 2: baja la potencia de los APs")]}]},
+{i:"🌡",n:"Sobrecalentamiento del sensor",d:"La temperatura de IoT0 sube hasta pasar el umbral.",kind:"temp",lv:[
+ {d:"Sube un poco sobre el máximo",rise:1.2,pk:2,pts:[P1("IoT0","Sensor IoT0 (Piso 1)")]},{d:"Sube bastante sobre el máximo",rise:1.8,pk:6,pts:[P1("IoT0","Sensor IoT0 (Piso 1)")]},{d:"Sube muchísimo (peligroso)",rise:2.6,pk:12,pts:[P1("IoT0","Sensor IoT0 (Piso 1)")]}]},
+{i:"⛓",n:"Sensor sin conexión",d:"Corta los cables del Piso 1 que llevan los datos del sensor.",kind:"net",tab:"se",own:false,lv:[
+ {d:"Se corta el cable del AP del Piso 1",a:cutL(["F1-Switch","F1-Access Point"]),bad:F1W,pts:[PM("F1-Switch","F1-Access Point","Cable del AP del Piso 1 cortado"),P1("IoT0","Sensor IoT0 sin datos")],test:[["F1-Laptop1","F1-PC1"]]},
+ {d:"Se corta además el switch del Piso 1",a:cutL(["F1-Switch","F1-Access Point"],["F1-Router","F1-Switch"]),bad:[...F1W,"F1-Switch","DHCP-DNS"],pts:[PM("F1-Switch","F1-Access Point","Cable del AP del Piso 1 cortado"),PM("F1-Router","F1-Switch","Switch del Piso 1 sin router"),P1("IoT0","Sensor IoT0 sin datos")],test:[["F1-PC1","F3-PC1"]]},
+ {d:"Piso 1 completamente aislado",a:cutL(["F1-Switch","F1-Access Point"],["F1-Router","F1-Switch"],C31,C21),bad:[...F1W,"F1-Switch","DHCP-DNS"],pts:[PM("F1-Switch","F1-Access Point","Cable del AP del Piso 1 cortado"),PM("F1-Router","F1-Switch","Switch del Piso 1 sin router"),PM(...C31,"Piso 1 sin enlaces a otros pisos"),P1("IoT0","Sensor IoT0 sin datos")],test:[["F1-PC1","F3-PC1"],["F1-PC1","F2-PC1"]]}]},
+{i:"👤",n:"Invitado entra a la red interna",d:"Un celular de invitados intenta llegar a equipos internos.",kind:"net",lv:[1,3,6].map((n,j)=>({d:`El invitado prueba llegar a ${n} equipo(s)`,a:()=>{},bad:["Smartphone0","Access Point0"],pts:[P1("Smartphone0","Celular de invitados (VLAN 90)"),P1("Access Point0","AP de invitados sin filtro")],test:INV(n),sev:"danger",w:`Smartphone0 (Invitados) llegó a ${n} equipo(s) de la red interna.`,m:"Un invitado puede ver equipos internos: falla la segmentación de la Tabla 13. El modelo todavía no tiene ACL ni VLAN 110.",s:"Agregar una ACL en F1-Router que bloquee 192.168.9.0/24 hacia las redes internas y deje solo Internet."}))}];
+/* --- secuencia: normal → fallo → zoom → detección --- */
+async function playFault(F,lv){
+ if(busy){toast("Espera a que termine la secuencia (o pulsa «Quitar fallo»)");return}
+ if(!running)startSim(true,true);
+ resetAll(false);traffic(false);busy=true;const my=++tok,L=F.lv[lv];
+ try{
+  steps(1);showMap();const before=metrics();toast("1 · La red funciona con normalidad");
+  ev("PASO 1",`Red normal: ${before.o} de ${before.t} caminos funcionan, sensor en línea, cobertura WiFi ${before.cov.join(" / ")} %`);
+  [["F3-PC1","F2-PC1"],["F2-PC2","F1-PC1"],["F1-PC3","WEB-DNS"]].forEach((p,j)=>setTimeout(()=>{if(my==tok)mk(p[0],p[1])},j*600));
+  await wait(2800);if(my!=tok)return;
+  ctx={F,lv,before,kind:F.kind};
+  steps(2);toast(`2 · Entra el fallo: ${F.n} · nivel ${LVN[lv]}`);ev("PASO 2",`Entra el fallo «${F.n}», nivel ${LVN[lv]}: ${L.d}`);
+  if(F.kind=="net"){L.a();if(L.bad)bad(...L.bad);else render();(L.test||[]).forEach((p,j)=>setTimeout(()=>{if(my==tok)mk(p[0],p[1])},j*700))}
+  await wait(2200);if(my!=tok)return;
+  await tour(L.pts,my);if(my!=tok)return;
+  steps(4);
+  if(F.kind=="net"){if(F.own!==false)raise({sev:L.sev,t:F.n,what:L.w,means:L.m,todo:L.s,view:()=>showTab(F.tab||"ev")},false);ev("PASO 4","Detectado: "+(L.w||F.n));showTab(F.tab||"ev")}
+  else if(F.kind=="heat"){Q("#hf").value=F.f;Q("#hl").value="r";weak=false;Q("#hw").classList.remove("on");
+   Q("#hb").innerHTML='<span class="hb b">ANTES: red normal</span>';showTab("hm");ev("PASO 4","Mapa de calor del piso "+F.f+": antes y ahora");await wait(2600);if(my!=tok)return;
+   L.a();Q("#hb").innerHTML='<span class="hb a">AHORA: con el fallo</span>';weak=true;Q("#hw").classList.add("on");heat();scan(true,L.d+".")}
+  else{showTab("se");ev("PASO 4","Sensor IoT0: lectura normal, luego sube");await wait(2200);if(my!=tok)return;RISE=L.rise;PK=L.pk;cool=1;toast("La temperatura empieza a subir…")}
+ }catch(e){console.log("playFault",e)}finally{if(my==tok)busy=false}}
+const FC=Q("#g-fail");
+FAULTS.forEach((F,fi)=>{const c=document.createElement("div");c.className="fc";c.innerHTML=`<b>${F.i} ${F.n}</b><small>${F.d}</small><div class="lv">${LVN.map((n,j)=>`<button class="l${j+1}" data-f="${fi}" data-l="${j}" title="${F.lv[j].d}">${n}</button>`).join("")}</div>`;FC.append(c)});
+FC.addEventListener("click",e=>{const b=e.target.closest("button[data-f]");if(b)playFault(FAULTS[+b.dataset.f],+b.dataset.l)});
+const TIPS={"m-sel":"Clic en un equipo del diagrama para abrir su consola de comandos Cisco","m-pdu":"Envía un paquete de prueba: clic en el origen y luego en el destino","m-cab":"Clic sobre un cable para cortarlo o repararlo","rst":"Repara todos los cables cortados","test":"Revisa cables, IP, gateway, conectividad y OSPF de toda la red","bp":"Prueba si los dos equipos elegidos se comunican","bd":"Cada equipo pide su IP a su router","bt":"Paquetes circulando todo el tiempo","bo":"Los routers se saludan; si un cable cae lo detectan","bs":"Sigue un paquete salto por salto","bi":"Enciende la simulación","be":"Apaga la simulación y restaura todo","bq":"Vuelve todo al estado inicial","bx":"Repara el fallo actual"};
+Object.entries(TIPS).forEach(([id,t])=>{const e=Q("#"+id);if(e)e.title=t});
+window.__sim={heat,scan,resetAll,valida,stats,FAULTS,playFault,probs,alert:()=>curAl,AP,SNAP,tween,wait,toast,ev,goTab,showTab,showMap,mk,metrics,stick,setVB,
+get ctx(){return ctx},get tok(){return tok},get busy(){return busy},set busy(v){busy=v},get T(){return T},set T(v){T=v},get cool(){return cool},set cool(v){cool=v},get weak(){return weak},set weak(v){weak=v}};
+pill();lastSig=probs().map(p=>p.t).join("|");Q("#tabs [data-t=hm]").classList.toggle("bad",lastSig!=="");ev("SIM","Listo. Pulsa «Iniciar simulación» o elige un fallo y un nivel para probar.");
+})();
+</script>
+
+<!-- ============ MEJORAS v2 · pegar justo ANTES de </body> ============ -->
+<style>
+:root{--ink:#16324a;--acc:#1f7a8c;--acc2:#2f5d78;--ok:#1a8a3a;--bad:#d62828}
+body{background:#f1f5f9;font-family:system-ui,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2b36}
+.ic{width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.35em;display:inline-block}.iw{display:inline-flex}
+#hd{background:linear-gradient(120deg,#fff,#e3f1f6 55%,#cfe6ef);border-bottom:1px solid #b9d4e0;position:relative}
+#hd h1{display:flex;gap:10px;justify-content:center;align-items:center;color:var(--ink)}#hd h1 .ic{width:28px;height:28px;margin:0;color:var(--acc)}
+#bm{position:absolute;right:14px;top:14px;display:flex;align-items:center}
+#app .card,.card{border-radius:14px;border:1px solid #dbe6ee;box-shadow:0 2px 12px #1d3b5214}
+.ct,.grp h3{display:flex;align-items:center;gap:6px;color:var(--ink);border-bottom:1px solid #e4edf3;padding-bottom:6px}
+#app button,#bm{display:inline-flex;align-items:center;font:600 12.5px system-ui,Arial;padding:7px 13px;border-radius:8px;border:1px solid var(--acc2);background:#fff;color:var(--acc2);cursor:pointer;transition:transform .15s,box-shadow .15s,background .15s}
+#app button:hover:not(:disabled),#bm:hover{transform:translateY(-1px);box-shadow:0 3px 8px #1d3b5224}
+#app button:focus-visible,#bm:focus-visible,#sbc:focus-visible{outline:3px solid #7cc4d8;outline-offset:2px}
+#app button.pri{background:linear-gradient(135deg,#2f5d78,#1f7a8c);border-color:#1f7a8c}
+#app button:disabled{opacity:.4;cursor:not-allowed}
+#app button.sol{background:linear-gradient(135deg,#1a8a3a,#2bb04d);border-color:#1a8a3a;color:#fff}
+#app button.sol.pulse{animation:pu 1.4s infinite}@keyframes pu{50%{box-shadow:0 0 0 7px #1a8a3a33}}
+.fc{background:#fff;border:1px solid #e3ebf1;border-left:4px solid #e08a00;border-radius:10px;transition:box-shadow .2s}.fc:hover{box-shadow:0 4px 14px #1d3b5222}
+.fc b{display:flex;align-items:center;color:var(--ink)}.fc b .ic{color:#c46a00}
+#app .lv button{border-radius:6px}#app .lv button:hover:not(:disabled){color:#fff}
+#app .lv button.l1:hover{background:#2a9d3a}#app .lv button.l2:hover{background:#e08a00}#app .lv button.l3:hover{background:#e01818}
+#c-map svg{background:#fff;border:1px solid #e1eaf0;border-radius:10px}
+#stp span{display:inline-flex;align-items:center;font-weight:600;transition:all .3s}
+#tabs{border-bottom:2px solid #e4edf3;gap:2px}#app #tabs button{border:0;border-radius:8px 8px 0 0;background:transparent;color:#4d7387}
+#app #tabs button.on{background:#2f5d78;color:#fff}
+.alc{border-left-width:6px;box-shadow:0 3px 12px #0001}.alc .ah b{display:flex;align-items:center}
+.alc.ok{background:#e9f7ee;border-color:#1a8a3a;animation:none}
+.toast{display:flex;align-items:center;border-left:4px solid #7cc4d8}
+#pill{display:inline-flex;align-items:center}#pill .ic{width:.8em;height:.8em}
+#sb{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:60;display:flex;gap:10px;align-items:center;background:#16324a;color:#fff;padding:9px 14px;border-radius:30px;box-shadow:0 4px 18px #0004;font:600 13px system-ui}
+#sb[hidden]{display:none}.spin{width:16px;height:16px;border:3px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+#sbc{background:#fff;color:#16324a;border:0;border-radius:20px;padding:4px 12px;font:700 12px system-ui;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>
+(()=>{
+const S=window.__sim,Q=s=>document.querySelector(s),svgEl=Q("#s"),W=S.wait;
+/* ---------- iconos SVG (sin emojis) ---------- */
+const IP={play:'<polygon points="6 4 20 12 6 20"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',rot:'<path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/>',check:'<polyline points="4 12 10 18 20 6"/>',x:'<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><line x1="12" y1="17" x2="12" y2="17.1"/>',snow:'<line x1="12" y1="2" x2="12" y2="22"/><line x1="3" y1="7" x2="21" y2="17"/><line x1="3" y1="17" x2="21" y2="7"/>',flame:'<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/>',list:'<line x1="8" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="8" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',therm:'<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',checkc:'<circle cx="12" cy="12" r="9"/><polyline points="8 12 11 15 16 9"/>',eye:'<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',warn:'<path d="M12 3L2 21h20z"/><line x1="12" y1="10" x2="12" y2="15"/><line x1="12" y1="18" x2="12" y2="18.1"/>',stopo:'<circle cx="12" cy="12" r="9"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>',info:'<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="12" y1="7.5" x2="12" y2="7.6"/>',dot:'<circle cx="12" cy="12" r="5" fill="currentColor"/>',left:'<polyline points="15 5 8 12 15 19"/>',wifi:'<path d="M2 9a15 15 0 0 1 20 0"/><path d="M5 13a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><line x1="12" y1="20" x2="12" y2="20.1"/>',server:'<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><line x1="7" y1="7.5" x2="7" y2="7.6"/><line x1="7" y1="16.5" x2="7" y2="16.6"/>',plug:'<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><line x1="12" y1="18" x2="12" y2="22"/>',radio:'<circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>',rad:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 3v7M5 16l6-4M19 16l-6-4"/>',batt:'<rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><line x1="6" y1="10" x2="6" y2="14"/>',link:'<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',wrench:'<path d="M14.7 6.3a4 4 0 0 0-5 5L3 18l3 3 6.7-6.7a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z"/>',vol:'<polygon points="3 9 8 9 13 5 13 19 8 15 3 15"/><path d="M17 8a5 5 0 0 1 0 8"/>',mute:'<polygon points="3 9 8 9 13 5 13 19 8 15 3 15"/><line x1="17" y1="9" x2="23" y2="15"/><line x1="23" y1="9" x2="17" y2="15"/>',net:'<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5l-6 5.5M12 11.5l6 5.5"/>'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IP[n]}</svg>`;
+const CM={"▶":"play","■":"stop","↺":"rot","✔":"check","✖":"stopo","✕":"x","❓":"help","❄":"snow","🔥":"flame","📋":"list","🌡":"therm","✅":"checkc","👁":"eye","⚠":"warn","⛔":"stopo","ℹ":"info","●":"dot","◀":"left","📡":"link","🏥":"server","🔌":"plug","📶":"wifi","📻":"radio","☢":"rad","🔋":"batt","⛓":"link","👤":"user"};
+const RX=/([▶■↺✔✖✕❓❄🔥📋🌡✅👁⚠⛔ℹ●◀📡🏥🔌📶📻☢🔋⛓👤])\uFE0F?/gu,RT=/[▶■↺✔✖✕❓❄🔥📋🌡✅👁⚠⛔ℹ●◀📡🏥🔌📶📻☢🔋⛓👤]/u;
+const skip=n=>{const p=n.parentElement;return !p||p.closest("svg,script,style,title,option,textarea,#out")};
+const fix=n=>{const s=n.nodeValue;if(!RT.test(s)||skip(n))return;const f=document.createDocumentFragment();let i=0;
+ s.replace(RX,(m,c,o)=>{if(o>i)f.append(s.slice(i,o));const sp=document.createElement("span");sp.className="iw";sp.dataset.ch=c;sp.innerHTML=ic(CM[c]);f.append(sp);i=o+m.length;return m});
+ if(i<s.length)f.append(s.slice(i));n.replaceWith(f)};
+const walk=r=>{if(r.nodeType==3)return fix(r);if(r.nodeType!=1)return;const w=document.createTreeWalker(r,4),L=[];let n;while(n=w.nextNode())L.push(n);L.forEach(fix)};
+/* ---------- sonidos (sintetizados con Web Audio, sin archivos externos) ---------- */
+const AC=window.AudioContext||window.webkitAudioContext;let ac,mute=false;
+const A=()=>{if(!ac&&AC)ac=new AC();if(ac&&ac.state=="suspended")ac.resume();return ac};
+function tone(f,d,o={}){if(mute)return;const c=A();if(!c)return;const t=c.currentTime+(o.at||0),os=c.createOscillator(),g=c.createGain();
+ os.type=o.type||"sine";os.frequency.setValueAtTime(f,t);if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t+d);
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(o.v||.12,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d);os.connect(g).connect(c.destination);os.start(t);os.stop(t+d+.05)}
+function swish(d,f0,f1,v){if(mute)return;const c=A();if(!c)return;const b=c.createBuffer(1,c.sampleRate*d,c.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
+ const s=c.createBufferSource(),fl=c.createBiquadFilter(),g=c.createGain(),t=c.currentTime;s.buffer=b;fl.type="bandpass";fl.Q.value=3;fl.frequency.setValueAtTime(f0,t);fl.frequency.exponentialRampToValueAtTime(f1,t+d);
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+d*.4);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(fl).connect(g).connect(c.destination);s.start()}
+const SFX={whoosh:()=>swish(.6,300,2600,.25),
+ alert:()=>{[0,.26,.52].forEach(a=>tone(880,.16,{type:"square",v:.06,at:a}));tone(620,.3,{type:"square",v:.06,at:.8})},
+ warn:()=>{tone(520,.22,{type:"triangle",v:.1});tone(420,.3,{type:"triangle",v:.1,at:.24})},
+ ping:()=>tone(1100,.25,{to:1700,v:.1}),tick:()=>tone(1500,.05,{type:"triangle",v:.05}),fix:()=>tone(380,.2,{to:900,type:"triangle",v:.1}),
+ ok:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.28,{at:i*.1,v:.1}))};
+const obs=(el,o,cb)=>el&&new MutationObserver(cb).observe(el,o);
+obs(Q("#al"),{childList:true},ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{if(n.nodeType!=1||!n.classList.contains("alc"))return;
+ const c=n.classList;if(c.contains("danger"))SFX.alert();else if(c.contains("warn"))SFX.warn();else if(c.contains("info"))SFX.ping();
+ const b=n.querySelector(".ab");if(b&&!c.contains("ok")&&!Q("#alsol"))b.insertAdjacentHTML("beforeend",`<button class="sol" id="alsol">${ic("wrench")}Solucionar paso a paso</button>`)})));
+obs(Q("#tc"),{childList:true},ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{const w=n.querySelector&&n.querySelector("[data-ch]"),ch=w?w.dataset.ch:(n.textContent||"").trim()[0];
+ if("⛔⚠ℹ".includes(ch))return;ch=="✔"?SFX.ok():SFX.tick()})));
+let lz=0;obs(svgEl,{attributes:true,attributeFilter:["viewBox"]},()=>{const n=performance.now();if(n-lz>1200)SFX.whoosh();lz=n});
+obs(svgEl,{childList:true,subtree:true},ms=>ms.forEach(m=>{if((m.target.id=="fz"||m.target.id=="gz")&&m.addedNodes.length)SFX.ping()}));
+/* ---------- estructura, ayuda y prevención de errores ---------- */
+const hd=Q("#hd");hd.insertAdjacentHTML("beforeend",`<button id="bm" aria-pressed="false" title="Activar o silenciar los sonidos">${ic("vol")}Sonido</button>`);
+Q("#hd h1").insertAdjacentHTML("afterbegin",ic("net"));
+Q("#bm").onclick=e=>{mute=!mute;e.currentTarget.setAttribute("aria-pressed",mute);e.currentTarget.innerHTML=ic(mute?"mute":"vol")+(mute?"Silenciado":"Sonido");if(!mute)SFX.tick()};
+Q("#bx").insertAdjacentHTML("afterend",`<button class="sol" id="bsol" title="Repara el fallo paso a paso: primero en los paneles y luego en el diagrama">${ic("wrench")}Solucionar problema</button>`);
+Q("#bq").addEventListener("click",e=>{if(!confirm("Esto borra el progreso y vuelve todo al estado inicial. ¿Continuar?"))e.stopImmediatePropagation()},true);
+Q("#tc").setAttribute("aria-live","polite");Q("#al").setAttribute("aria-live","assertive");
+document.body.insertAdjacentHTML("beforeend",'<div id="sb" role="status" aria-live="polite" hidden><span class="spin"></span><span id="sbt"></span><button id="sbc" title="Detiene la secuencia (tecla Esc)">Cancelar</button></div>');
+let solving=false,ab=false,viewing=false;
+const cancel=()=>{if(viewing){ab=true;viewing=false;S.busy=false;S.setVB([0,0,1110,790]);if(Q("#gz"))Q("#gz").innerHTML="";rs(0);S.toast("Vista cancelada");return}if(!(S.busy||solving))return;ab=true;S.resetAll(false);S.busy=false;solving=false;S.toast("Secuencia cancelada: todo restaurado")};
+Q("#sbc").onclick=cancel;document.addEventListener("keydown",e=>{if(e.key=="Escape")cancel()});
+setInterval(()=>{const on=S.busy||solving,a=Q("#stp span.on");Q("#sb").hidden=!on;if(on)Q("#sbt").textContent="Procesando"+(a?" · "+a.textContent:"…");
+ Q("#bsol").classList.toggle("pulse",!on&&(!!S.ctx||down.size>0||S.AP.some(chg)||S.T>+Q("#th").value))},300);
+/* ---------- SOLUCIONAR: panel primero, diagrama después ---------- */
+const chg=(a,i)=>{const s=JSON.parse(S.SNAP[i]);return["x","y","ch","p","on"].some(k=>a[k]!==s[k])};
+const RSL=["1 · Diagnóstico","2 · Aplicando la solución","3 · Reparando el diagrama","4 · Verificación"];
+const rs=(n,LL=RSL)=>{const e=Q("#stp");if(!n){e.style.display="none";return}e.style.display="flex";e.innerHTML=LL.map((t,j)=>`<span class="${j+1<n?"done":j+1==n?"on":""}">${j+1<n?"✔ ":""}${t}</span>`).join("")};
+const box=p=>[Math.max(0,Math.min(590,p.x-260)),Math.max(0,Math.min(420,p.y-185)),520,370];
+function gflag(p,t){let g=Q("#gz");if(!g){g=document.createElementNS(NS,"g");g.id="gz";svgEl.append(g)}if(!t){g.innerHTML="";return}
+ const v=svgEl.viewBox.baseVal,w=t.length*7.4+22,bx=Math.max(v.x+6,Math.min(v.x+v.width-w-6,p.x-w/2)),by=Math.max(v.y+6,p.y-72);
+ g.innerHTML=`<circle cx="${p.x}" cy="${p.y}" r="26" fill="#1a8a3a22" stroke="#1a8a3a" stroke-width="4"><animate attributeName="r" values="22;40;22" dur="1s" repeatCount="indefinite"/></circle><rect x="${bx}" y="${by}" width="${w}" height="26" rx="6" fill="#fff" stroke="#1a8a3a" stroke-width="2"/><text x="${bx+11}" y="${by+18}" font-size="13" font-weight="700" fill="#16692e">${t}</text>`}
+async function solve(){
+ if(solving||S.busy){S.toast("Espera a que termine la secuencia actual o pulsa Cancelar");return}
+ const apc=S.AP.filter(chg),sd=+Q("#th").value,tmp=S.T>sd||S.T<+Q("#tl").value||S.cool!=0,cut=[...down];
+ if(!apc.length&&!tmp&&!cut.length){S.toast("No hay ningún fallo activo que solucionar");return}
+ solving=true;ab=false;S.busy=true;const my=S.tok,live=()=>!ab&&my==S.tok,m0=S.metrics();
+ try{
+  rs(1);SFX.fix();S.toast("Iniciando solución: primero se revisan los paneles");S.ev("SOLUCIÓN",`Diagnóstico: ${cut.length} cable(s), ${apc.length} AP(s) alterado(s)${tmp?", sensor fuera de rango":""}`);
+  S.showTab(apc.length?"hm":tmp?"se":"ev");await W(1600);if(!live())return;
+  rs(2);
+  if(apc.length){Q("#hf").value=apc[0].f;Q("#hl").value="r";S.weak=true;Q("#hw").classList.add("on");
+   Q("#hb").innerHTML='<span class="hb a">AHORA: con el fallo</span>';S.heat();await W(1800);
+   for(const a of apc){if(!live())return;const t=JSON.parse(S.SNAP[S.AP.indexOf(a)]),x0=a.x,y0=a.y,p0=a.p;Q("#hf").value=a.f;S.heat();S.toast("Restaurando "+a.id);SFX.fix();
+    for(let s=1;s<=10;s++){a.x=x0+(t.x-x0)*s/10;a.y=y0+(t.y-y0)*s/10;a.p=Math.round(p0+(t.p-p0)*s/10);S.heat(true);await W(60)}
+    Object.assign(a,{x:t.x,y:t.y,p:t.p,ch:t.ch,on:t.on});S.heat();await W(900)}
+   Q("#hb").innerHTML='<span class="hb b">RESUELTO: cobertura restablecida</span>';SFX.ok();S.heat();await W(1800)}
+  if(tmp&&live()){S.showTab("se");S.cool=0;S.toast("Activando enfriamiento del equipo");SFX.fix();
+   for(let n=0;n<80&&S.T>13.4&&live();n++){S.T=Math.max(13.3,S.T-Math.max(.5,(S.T-13.3)*.14));S.stick();await W(220)}
+   if(live()){S.T=13.3;S.stick();await W(1200)}}
+  if(cut.length&&live()){S.showTab("ev");cut.forEach(c=>S.ev("SOLUCIÓN","Cable por reparar: "+c.replace("|"," ↔ ")));await W(1600)}
+  if(!live())return;
+  rs(3);S.showMap();await W(900);
+  for(const key of cut){if(!live())return;const[a,b]=key.split("|"),m={x:(pos[a][0]+pos[b][0])/2,y:(pos[a][1]+pos[b][1])/2};
+   await S.tween(box(m),700,my);if(!live())return;gflag(m,"Reparando: "+a+" ↔ "+b);SFX.fix();await W(1000);
+   down.delete(key);render();anim([a,b],true);SFX.ok();await W(1300);gflag(m,"")}
+  if(!cut.length){const id=apc.length?"F1-Access Point":"IoT0",m={x:pos[id][0],y:pos[id][1]};await S.tween(box(m),700,my);if(!live())return;gflag(m,apc.length?"Cobertura WiFi restablecida":"Sensor IoT0 normalizado");await W(1800);gflag(m,"")}
+  TR={bad:new Set()};render();await S.tween([0,0,1110,790],800,my);if(!live())return;await W(1400);
+  rs(4);TR={};gflag(null,"");S.resetAll(false);rs(4);
+  [["F3-PC1","F2-PC1"],["F2-PC2","F1-PC1"],["F1-PC3","WEB-DNS"]].forEach((p,j)=>setTimeout(()=>S.mk(p[0],p[1]),j*600));await W(2400);
+  const m1=S.metrics(),R=[["Caminos entre equipos",`${m0.o} de ${m0.t}`,`${m1.o} de ${m1.t}`],["Equipos sin comunicación",m0.lost,m1.lost],["Sensor IoT0",m0.sen?"En línea":"Sin conexión",m1.sen?"En línea":"Sin conexión"]];
+  [0,1,2].forEach(j=>{if(m0.cov[j]!=m1.cov[j])R.push([`Cobertura WiFi piso ${j+1}`,m0.cov[j]+" %",m1.cov[j]+" %"])});
+  Q("#al").innerHTML=`<div class="alc ok"><div class="ah"><b>${ic("checkc")} Problema solucionado</b><span class="ax" id="alx">${ic("x")}</span></div><div class="ar">La red volvió a la normalidad y se verificó con paquetes de prueba entre pisos y la DMZ.</div><table class="ba"><tr><th>Qué se mide</th><th>Con el fallo</th><th>Ahora</th></tr>${R.map(r=>`<tr><td>${r[0]}</td><td class="xw">${r[1]}</td><td class="xok">${r[2]}</td></tr>`).join("")}</table></div>`;
+  S.ev("SOLUCIÓN","Todo restaurado y verificado");S.goTab("ev");SFX.ok();S.toast("✔ Problema solucionado");
+ }catch(e){console.log("solve",e)}finally{if(!ab&&my==S.tok||true){solving=false;if(!ab)S.busy=false;rs(0)}}}
+document.addEventListener("click",e=>{if(e.target.closest("#bsol,#alsol")){A();solve()}else if(e.target.closest("button"))A()});
+
+/* ---------- DETECCIÓN EN VIVO: cables cortados a mano mientras corre la simulación ---------- */
+function flagc(p,t){let g=Q("#gz");if(!g){g=document.createElementNS(NS,"g");g.id="gz";svgEl.append(g)}if(!t){g.innerHTML="";return}
+ const v=svgEl.viewBox.baseVal,w=t.length*7.4+22,bx=Math.max(v.x+6,Math.min(v.x+v.width-w-6,p.x-w/2)),by=Math.max(v.y+6,p.y-72);
+ g.innerHTML=`<circle cx="${p.x}" cy="${p.y}" r="26" fill="#e0181822" stroke="#e01818" stroke-width="4"><animate attributeName="r" values="22;40;22" dur="1s" repeatCount="indefinite"/></circle><rect x="${bx}" y="${by}" width="${w}" height="26" rx="6" fill="#fff" stroke="#e01818" stroke-width="2"/><text x="${bx+11}" y="${by+18}" font-size="13" font-weight="700" fill="#b00">${t}</text>`}
+const VLB=["1 · Ubicando el error","2 · Revisando el panel"],FULLV=[0,0,1110,790];
+async function zoomPts(L,tabFn){
+ if(viewing||solving||S.busy)return;viewing=true;ab=false;S.busy=true;const my=S.tok,live=()=>!ab&&viewing&&my==S.tok;
+ try{rs(1,VLB);S.showMap();await W(900);
+  for(const p of L){if(!live())return;await S.tween(box(p),700,my);if(!live())return;flagc(p,p.t);await W(2200);flagc(p,"")}
+  if(!live())return;await S.tween(FULLV,700,my);if(!live())return;
+  rs(2,VLB);tabFn();await W(900);
+ }finally{flagc(null,"");if(viewing){viewing=false;S.busy=false}rs(0)}}
+const keyPt=key=>{const[a,b]=key.split("|");return{x:(pos[a][0]+pos[b][0])/2,y:(pos[a][1]+pos[b][1])/2,t:"Error: "+a+" ↔ "+b+" cortado"}};
+function viewCuts(){const L=[...down].slice(0,4).map(keyPt);if(!L.length){S.toast("No hay cables cortados");return}
+ zoomPts(L,()=>S.showTab(S.metrics().sen?"ev":"se"))}
+function viewAlert(){const a=S.alert();if(!a)return;const tx=(a.t||"")+" "+(a.what||""),f=(tx.match(/Piso (\d)/)||[])[1]||"1",
+ id=/Temperatura|Sensor/.test(tx)?"IoT0":"F"+f+"-Access Point";
+ zoomPts([{x:pos[id][0],y:pos[id][1],t:/Temperatura|Sensor/.test(tx)?"Sensor IoT0: revisa la lectura":"Piso "+f+": cambió la cobertura WiFi"}],()=>a.view&&a.view())}
+function liveCut(){const cuts=[...down];if(!cuts.length||S.busy||solving||viewing)return;
+ const m=S.metrics(),names=cuts.map(c=>c.replace("|"," ↔ ")),sev=(m.lost>0||!m.sen)?"danger":"warn";
+ S.ev("ALERTA","Cable cortado: "+names.join(", "));
+ const means=m.lost>0||!m.sen?`${m.lost} equipo(s) perdieron comunicación y solo funcionan ${m.o} de ${m.t} caminos.`+(!m.sen?" El sensor IoT0 quedó sin conexión.":""):"Hay una ruta alterna por otro piso: todo sigue funcionando, pero ya no hay respaldo.";
+ Q("#al").innerHTML=`<div class="alc ${sev}"><div class="ah"><b>${ic(sev=="danger"?"stopo":"warn")} Cable cortado detectado</b><span class="ax" id="alx">${ic("x")}</span></div>
+ <div class="ar"><b>Qué pasó:</b> ${cuts.length>1?"Se cortaron "+cuts.length+" cables":"Se cortó un cable"}: ${names.join("; ")}.</div>
+ <div class="ar"><b>Qué significa:</b> ${means}</div>
+ <div class="ar"><b>Qué hacer:</b> Pulsa «Ver el error» para ubicarlo en el diagrama y luego «Solucionar» para repararlo.</div>
+ <table class="ba"><tr><th>Qué se mide</th><th>Normal</th><th>Ahora</th></tr><tr><td>Caminos entre equipos</td><td class="xok">${m.t} de ${m.t}</td><td class="${m.o<m.t?"xw":"xok"}">${m.o} de ${m.t}</td></tr><tr><td>Equipos sin comunicación</td><td class="xok">0</td><td class="${m.lost?"xw":"xok"}">${m.lost}</td></tr><tr><td>Sensor IoT0</td><td class="xok">En línea</td><td class="${m.sen?"xok":"xw"}">${m.sen?"En línea":"Sin conexión"}</td></tr></table>
+ <div class="ab"><button class="pri" id="alv2">${ic("eye")}Ver el error</button><button id="alr">Quitar fallo y restaurar</button></div></div>`}
+let base="",wasBusy=false,pend=null,prevRun=false;
+setInterval(()=>{const sig=[...down].sort().join(","),run=Q("#pill").classList.contains("on");
+ if(S.busy||solving||viewing){wasBusy=true;prevRun=run;return}
+ if(wasBusy){wasBusy=false;base=sig;prevRun=run;return}
+ if(run&&!prevRun&&down.size&&!pend)pend=setTimeout(()=>{pend=null;liveCut()},1300);
+ prevRun=run;if(sig==base)return;
+ const was=new Set(base?base.split(","):[]),nw=[...down].filter(x=>!was.has(x));base=sig;
+ if(run&&nw.length&&!pend)pend=setTimeout(()=>{pend=null;liveCut()},1300)},400);
+document.addEventListener("click",e=>{
+ if(e.target.closest("#alv2")){viewCuts();return}
+ if(e.target.closest("#alv")&&!S.ctx&&!S.busy&&!solving&&!viewing){e.stopImmediatePropagation();viewAlert()}},true);
+walk(document.body);obs(document.body,{childList:true,subtree:true,characterData:true},ms=>ms.forEach(m=>{if(m.type=="characterData")fix(m.target);else m.addedNodes.forEach(walk)}));
+})();
+</script>
+
+</body>
+</html>
